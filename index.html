@@ -59,6 +59,19 @@
   #timerBox { background:#12394f; border-radius:12px; padding:8px; margin:8px 0; font-size:20px; min-height:30px; }
   #timerBox b { font-size:34px; }
   #awake { font-size:13px; opacity:.7; }
+  /* Dive page fits one screen */
+  #divePad { flex:1; min-height:0; display:flex; flex-direction:column; overflow:hidden; padding-top:6px; }
+  #bigBearing { font-size:52px; margin-top:0; line-height:1.1; }
+  #bigDist { font-size:22px; margin:0; }
+  #timerBox { font-size:17px; margin:6px 0; padding:6px; }
+  #timerBox b { font-size:28px; }
+  #timerBox .stat { font-size:14px; margin:1px 0; }
+  #divePad .row { margin-bottom:6px; flex-shrink:0; }
+  #divePad button { padding:12px 8px; }
+  #miniMap { flex:1; height:auto; min-height:80px; margin-bottom:6px; }
+  #holdBack { touch-action:none; }
+  #holdPop { display:none; position:fixed; left:50%; top:45%; transform:translate(-50%,-50%); z-index:2000; pointer-events:none; background:rgba(0,0,0,.9); border:3px solid #ffd60a; border-radius:18px; padding:20px 34px; text-align:center; font-size:20px; }
+  #holdPop b { display:block; font-size:90px; }
 </style>
 </head>
 <body>
@@ -147,27 +160,29 @@
 
 <!-- PAGE 3: DIVE -->
 <div id="dive" class="page">
-  <div class="pad scroll">
+  <div class="pad" id="divePad">
     <div id="bigBearing">--</div>
     <div id="bigDist">--</div>
-    <div class="stat" id="trueB"></div>
-    <div class="stat" id="accStat"></div>
-    <div class="stat" id="age"></div>
-    <div id="timerBox">Tap Mark location when you are ready.</div>
+    <div id="timerBox">
+      <div id="readings"><div class="stat" id="trueB"></div><div class="stat" id="accStat"></div><div class="stat" id="age"></div></div>
+      <div id="timerMsg" style="display:none"></div>
+    </div>
     <div class="row">
       <button id="toDest" class="red sel">Destination</button>
       <button id="toEntry" class="alt">Back to entry</button>
     </div>
     <div class="row">
-      <button id="markBtn" style="font-size:22px;padding:22px 8px">Mark location</button>
+      <button id="markBtn" style="font-size:22px;padding:16px 8px">Mark location</button>
     </div>
     <div id="miniMap"></div>
     <div class="row">
-      <button class="grey" data-go="setup">Back to Setup</button>
+      <button class="grey" id="holdBack">Hold 3 sec: Back to Setup</button>
     </div>
     <div id="awake" style="display:none"></div>
   </div>
 </div>
+
+<div id="holdPop">Keep holding<b id="holdNum">3</b></div>
 
 <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
 <script>
@@ -264,7 +279,7 @@ L.control.layers({'Relief':relief,'Depth chart':chart}, null, {collapsed:false})
 
 // Small map on the Dive page
 const mini = L.map('miniMap',{zoomControl:false,dragging:false,touchZoom:false,doubleClickZoom:false,scrollWheelZoom:false,boxZoom:false,keyboard:false}).setView([47.68,-122.22],11);
-new bathy({maxZoom:16}).addTo(mini);
+new NoaaChart({attribution:'Chart: NOAA', maxZoom:16}).addTo(mini);
 const miniMarks = L.layerGroup().addTo(mini);
 let marks = JSON.parse(localStorage.getItem('marks') || '[]');
 function remember(p){ if(p){ marks.push(p); localStorage.setItem('marks',JSON.stringify(marks)); } }
@@ -420,23 +435,51 @@ function refreshDive(){
 }
 function tickAge(){
   const el=document.getElementById('age');
-  if(!here){ el.textContent=''; return; }
+  if(!here){ el.textContent='Tap Mark location when you are ready.'; return; }
   const s=Math.round((Date.now()-here.time)/1000);
   el.textContent='Last fix '+(s<60 ? s+' sec' : Math.round(s/60)+' min')+' ago';
 }
 setInterval(tickAge,1000);
 
 // ---------- Mark location + countdown ----------
-let countdown=null;
+let countdown=null, markWatch=null, msgTimeout=null;
+function showMsg(on){
+  document.getElementById('timerMsg').style.display=on?'block':'none';
+  document.getElementById('readings').style.display=on?'none':'block';
+}
+function endMark(){
+  clearInterval(countdown); countdown=null;
+  navigator.geolocation.clearWatch(markWatch);
+  document.getElementById('markBtn').textContent='Mark location';
+  showMsg(false); refreshDive();
+}
+// Hold 3 seconds to go back to setup
+let holdTimer=null;
+const holdBtn=document.getElementById('holdBack');
+function cancelHold(){ clearInterval(holdTimer); holdTimer=null; document.getElementById('holdPop').style.display='none'; }
+holdBtn.addEventListener('pointerdown', ()=>{
+  cancelHold();
+  const start=Date.now();
+  document.getElementById('holdNum').textContent='3';
+  document.getElementById('holdPop').style.display='block';
+  holdTimer=setInterval(()=>{
+    const left=3000-(Date.now()-start);
+    if(left<=0){ cancelHold(); go('setup'); return; }
+    document.getElementById('holdNum').textContent=Math.ceil(left/1000);
+  },100);
+});
+['pointerup','pointercancel','pointerleave'].forEach(n=>holdBtn.addEventListener(n,cancelHold));
 function fmtClock(s){ const m=Math.floor(s/60), r=s%60; return m+':'+String(r).padStart(2,'0'); }
 document.getElementById('markBtn').onclick=()=>{
-  if(countdown){ clearInterval(countdown); countdown=null; }
-  const box=document.getElementById('timerBox');
+  if(countdown){ endMark(); return; }
+  clearTimeout(msgTimeout); showMsg(true);
+  document.getElementById('markBtn').textContent='Stop GPS';
+  const box=document.getElementById('timerMsg');
   const total=timerMin*60; const startT=Date.now();
   let bestSoFar=null;
   box.innerHTML='Send up the DSMB. Time left <b id="tl">'+fmtClock(total)+'</b><br><small>Collecting the best GPS fix...</small>';
   // watch GPS for the whole timer, keep the most accurate reading
-  const wid = navigator.geolocation.watchPosition(
+  const wid = markWatch = navigator.geolocation.watchPosition(
     p=>{ const r={lat:p.coords.latitude,lon:p.coords.longitude,acc:p.coords.accuracy,time:Date.now()};
          if(!bestSoFar) remember(here);
          if(!bestSoFar || r.acc<bestSoFar.acc){ bestSoFar=r; here=r; localStorage.setItem('here',JSON.stringify(r)); loadDeclination(r); refreshDive(); drawPins(); } },
@@ -448,6 +491,8 @@ document.getElementById('markBtn').onclick=()=>{
     if(left<=0){
       clearInterval(countdown); countdown=null; navigator.geolocation.clearWatch(wid);
       if(navigator.vibrate) navigator.vibrate([300,150,300]);
+      document.getElementById('markBtn').textContent='Mark location';
+      msgTimeout=setTimeout(()=>showMsg(false),10000);
       box.innerHTML = bestSoFar ? 'Time is up. Retrieve the DSMB.<br><small>Best fix about '+Math.round(bestSoFar.acc)+' m accuracy.</small>'
                                 : 'Time is up. No GPS fix was received. Retrieve the DSMB and try again.';
     }
