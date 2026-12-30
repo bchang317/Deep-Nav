@@ -15,6 +15,9 @@
   .page.active { display:flex; }
   button { font-size:18px; padding:16px 8px; border-radius:10px; border:0; background:#0a84ff; color:#fff; font-weight:600; }
   button.alt { background:#30a46c; }
+  button.red { background:#e5383b; }
+  #miniMap { height:240px; border-radius:12px; margin-bottom:8px; }
+  .arrowIcon { background:none; border:0; }
   button.grey { background:#3a4a55; }
   button.sel { outline:3px solid #ffd60a; }
   input { font-size:18px; padding:10px; border-radius:8px; border:0; min-width:0; -webkit-user-select:text; user-select:text; }
@@ -72,15 +75,19 @@
 <div id="instructions" class="page">
   <div class="pad scroll">
     <h2>Instructions</h2>
-    <ol class="inst">
-      <li><b>Remember:</b> turn on Location Services and allow it for Safari websites. Open this app while you have signal so the depth map loads.</li>
-      <li><b>Dive Setup:</b> tap the map or type coordinates to set your entry point and your target destination. Choose your timer length in Settings.</li>
-      <li><b>Lock the app to the main screen.</b> Triple-click the side button.</li>
-      <li><b>On the dive:</b> tap Mark location. Send up the DSMB. Wait for the timer. Retrieve the DSMB. Then read your magnetic bearing, distance, and accuracy.</li>
-      <li><b>Remember:</b> this is a surface helper. Your compass, dive computer, and buddy always come first.</li>
-    </ol>
-    <small>More instructions to come.</small>
-    <div class="row" style="margin-top:14px"><button class="grey" data-go="title">Back</button></div>
+    <ul class="inst" style="padding-left:20px;line-height:1.45">
+      <li><b>Safety:</b> This should not be used as a primary navigation tool and is only meant to be an aid. Use this at your own risk, within your training level and comfort.</li>
+      <li><b>Equipment:</b> smartphone, DSMB, and Dive Volk case (or equivalent).</li>
+      <li>This app uses GPS data from your phone and runs in your default web browser. Please make sure Location Services is on in your phone's settings, including for your browser.</li>
+      <li><b>Remember:</b> open this app while you have signal so the depth map loads.</li>
+    </ul>
+    <div class="inst" style="line-height:1.45">
+      <p><b>1) Dive Setup:</b> tap a Set button or type coordinates to set your entry point and your target destination. Choose your timer length in Settings.</p>
+      <p><b>2) Lock the app to the main screen.</b> Triple-click the side button.</p>
+      <p><b>3) On the dive:</b> tap Mark location. Send up the DSMB. Wait for the timer. Retrieve the DSMB. Then read your magnetic bearing, distance, and accuracy.</p>
+    </div>
+    <!-- end of instructions -->
+    <div class="row" style="margin-top:14px"><button class="grey" data-go="title">Home</button></div>
   </div>
 </div>
 
@@ -97,23 +104,23 @@
     <div id="pickInfo">Move the map so the cross is on the spot, then tap a Set button.</div>
     <div class="row">
       <button id="entryHere" class="alt">Entry: use my GPS</button>
-      <button id="entryCross">Set entry at cross</button>
+      <button id="entryCross" class="alt">Set entry at cross</button>
     </div>
     <div class="row">
       <input id="eLat" placeholder="Entry latitude" inputmode="decimal">
       <input id="eLon" placeholder="Entry longitude" inputmode="decimal">
-      <button id="eSet" style="flex:0 0 60px;padding:10px">Set</button>
+      <button id="eSet" class="alt" style="flex:0 0 60px;padding:10px">Set</button>
     </div>
     <div class="row">
-      <button id="destCross">Set target at cross</button>
+      <button id="destCross" class="red">Set target at cross</button>
     </div>
     <div class="row">
       <input id="dLat" placeholder="Target latitude" inputmode="decimal">
       <input id="dLon" placeholder="Target longitude" inputmode="decimal">
-      <button id="dSet" style="flex:0 0 60px;padding:10px">Set</button>
+      <button id="dSet" class="red" style="flex:0 0 60px;padding:10px">Set</button>
     </div>
     <div class="row">
-      <button class="grey" data-go="title">Back</button>
+      <button class="grey" data-go="title">Home</button>
       <button id="startDive">Start Dive</button>
     </div>
   </div>
@@ -147,17 +154,17 @@
     <div class="stat" id="age"></div>
     <div id="timerBox">Tap Mark location when you are ready.</div>
     <div class="row">
-      <button id="toDest" class="sel">Destination</button>
-      <button id="toEntry">Back to entry</button>
+      <button id="toDest" class="red sel">Destination</button>
+      <button id="toEntry" class="alt">Back to entry</button>
     </div>
     <div class="row">
-      <button id="markBtn" class="alt" style="font-size:22px;padding:22px 8px">Mark location</button>
+      <button id="markBtn" style="font-size:22px;padding:22px 8px">Mark location</button>
     </div>
+    <div id="miniMap"></div>
     <div class="row">
       <button class="grey" data-go="setup">Back to Setup</button>
     </div>
-    <div id="awake"></div>
-    <small>Surface helper only. Your compass, dive computer, and buddy come first.</small>
+    <div id="awake" style="display:none"></div>
   </div>
 </div>
 
@@ -195,7 +202,7 @@ function go(id){
   document.querySelectorAll('.page').forEach(p=>p.classList.remove('active'));
   document.getElementById(id).classList.add('active');
   if(id==='setup'){ setTimeout(()=>{ map.invalidateSize(); if(!map._fitted) fitAll(); },50); }
-  if(id==='dive'){ refreshDive(); }
+  if(id==='dive'){ setTimeout(()=>{ mini.invalidateSize(); refreshDive(); },50); }
 }
 document.querySelectorAll('[data-go]').forEach(b=>b.onclick=()=>go(b.dataset.go));
 document.getElementById('startBtn').onclick=()=>go('setup');
@@ -225,8 +232,8 @@ const bathy = L.GridLayer.extend({
   createTile: function(coords, done) {
     const tile = document.createElement('img');
     const size = 256;
-    const nw = map.unproject([coords.x*size, coords.y*size], coords.z);
-    const se = map.unproject([(coords.x+1)*size, (coords.y+1)*size], coords.z);
+    const nw = this._map.unproject([coords.x*size, coords.y*size], coords.z);
+    const se = this._map.unproject([(coords.x+1)*size, (coords.y+1)*size], coords.z);
     const a = L.CRS.EPSG3857.project(nw), b = L.CRS.EPSG3857.project(se);
     tile.onload = () => done(null, tile);
     tile.onerror = () => done(null, tile);
@@ -236,7 +243,53 @@ const bathy = L.GridLayer.extend({
     return tile;
   }
 });
-new bathy({attribution:'Bathymetry: NOAA NCEI', maxZoom:16}).addTo(map);
+const relief = new bathy({attribution:'Bathymetry: NOAA NCEI', maxZoom:16}).addTo(map);
+// NOAA Chart Display Service (chart with depth numbers)
+const NoaaChart = L.GridLayer.extend({
+  createTile: function(coords, done){
+    const tile=document.createElement('img');
+    const nw=this._map.unproject([coords.x*256, coords.y*256], coords.z);
+    const se=this._map.unproject([(coords.x+1)*256, (coords.y+1)*256], coords.z);
+    const a=L.CRS.EPSG3857.project(nw), b=L.CRS.EPSG3857.project(se);
+    tile.onload=()=>done(null,tile);
+    tile.onerror=()=>done(null,tile);
+    tile.src='https://gis.charttools.noaa.gov/arcgis/rest/services/MCS/NOAAChartDisplay/MapServer/exts/MaritimeChartService/MapServer/export'
+      +'?bbox='+[a.x,b.y,b.x,a.y].join(',')+'&bboxSR=3857&imageSR=3857&size=256,256&format=png&f=image';
+    return tile;
+  }
+});
+const chart = new NoaaChart({attribution:'Chart: NOAA', maxZoom:16});
+L.control.layers({'Relief':relief,'Depth chart':chart}, null, {collapsed:false}).addTo(map);
+
+// Small map on the Dive page
+const mini = L.map('miniMap',{zoomControl:false,dragging:false,touchZoom:false,doubleClickZoom:false,scrollWheelZoom:false,boxZoom:false,keyboard:false}).setView([47.68,-122.22],11);
+new bathy({maxZoom:16}).addTo(mini);
+const miniMarks = L.layerGroup().addTo(mini);
+let marks = JSON.parse(localStorage.getItem('marks') || '[]');
+function remember(p){ if(p){ marks.push(p); localStorage.setItem('marks',JSON.stringify(marks)); } }
+function dot(p,color,name,group){
+  const c=L.circleMarker([p.lat,p.lon],{radius:8,color:'#fff',weight:2,fillColor:color,fillOpacity:1}).addTo(group);
+  if(name) c.bindTooltip(name,{permanent:true,direction:'top'});
+}
+function drawMini(){
+  if(!document.getElementById('miniMap').offsetParent) return;
+  miniMarks.clearLayers();
+  const t = target==='dest' ? dest : entry;
+  if(here && t){
+    L.polyline([[here.lat,here.lon],[t.lat,t.lon]],{color:'#ff2020',weight:4}).addTo(miniMarks);
+    const b=bearing(here,t);
+    [0.35,0.65].forEach(f=>{
+      L.marker([here.lat+(t.lat-here.lat)*f, here.lon+(t.lon-here.lon)*f],{icon:L.divIcon({className:'arrowIcon',iconSize:[20,20],
+        html:'<svg width="20" height="20" style="transform:rotate('+b+'deg)"><path d="M10 1 L18 18 L10 13 L2 18 Z" fill="#ff2020" stroke="#fff"/></svg>'})}).addTo(miniMarks);
+    });
+  }
+  marks.forEach(p=>dot(p,'#ff9500','',miniMarks));
+  if(entry) dot(entry,'#30a46c','Entry',miniMarks);
+  if(dest) dot(dest,'#e5383b','Target',miniMarks);
+  if(here) dot(here,'#0a84ff','Latest',miniMarks);
+  const pts=[entry,dest,here].concat(marks).filter(Boolean).map(p=>[p.lat,p.lon]);
+  if(pts.length) mini.fitBounds(pts,{padding:[30,30],maxZoom:16});
+}
 
 const mk = {};
 function pin(name, p, color){
@@ -245,7 +298,12 @@ function pin(name, p, color){
   mk[name] = L.circleMarker([p.lat,p.lon],{radius:9,color:'#fff',weight:2,fillColor:color,fillOpacity:1})
     .addTo(map).bindTooltip(name,{permanent:true,direction:'top'});
 }
-function drawPins(){ pin('Entry',entry,'#ffd60a'); pin('Target',dest,'#ff453a'); pin('Last fix',here,'#0a84ff'); }
+const oldPins = L.layerGroup().addTo(map);
+function drawPins(){
+  oldPins.clearLayers();
+  marks.forEach(p=>dot(p,'#ff9500','',oldPins));
+  pin('Entry',entry,'#30a46c'); pin('Target',dest,'#e5383b'); pin('Latest',here,'#0a84ff');
+}
 function fitAll(){
   const pts=[entry,dest,here].filter(Boolean).map(p=>[p.lat,p.lon]);
   if(pts.length){ map.fitBounds(pts,{padding:[40,40],maxZoom:16}); map._fitted=true; }
@@ -253,7 +311,7 @@ function fitAll(){
 
 function fmt(p){ return p.lat.toFixed(5)+', '+p.lon.toFixed(5); }
 function info(msg){ document.getElementById('pickInfo').textContent=msg; }
-function setEntry(p){ entry={lat:p.lat,lon:p.lon,time:Date.now()}; localStorage.setItem('entry',JSON.stringify(entry)); document.getElementById('eLat').value=entry.lat.toFixed(6); document.getElementById('eLon').value=entry.lon.toFixed(6); drawPins(); info('Entry set: '+fmt(entry)); }
+function setEntry(p){ marks=[]; localStorage.removeItem('marks'); entry={lat:p.lat,lon:p.lon,time:Date.now()}; localStorage.setItem('entry',JSON.stringify(entry)); document.getElementById('eLat').value=entry.lat.toFixed(6); document.getElementById('eLon').value=entry.lon.toFixed(6); drawPins(); info('Entry set: '+fmt(entry)); }
 function setDest(p){ dest={lat:p.lat,lon:p.lon}; localStorage.setItem('dest',JSON.stringify(dest)); document.getElementById('dLat').value=dest.lat.toFixed(6); document.getElementById('dLon').value=dest.lon.toFixed(6); drawPins(); info('Target set: '+fmt(dest)); }
 function readCoords(latId,lonId){
   const lat=parseFloat(document.getElementById(latId).value), lon=parseFloat(document.getElementById(lonId).value);
@@ -338,6 +396,7 @@ function magOf(trueB){ return decl===null ? null : (trueB - decl + 360) % 360; }
 
 // ---------- Dive page ----------
 function refreshDive(){
+  drawMini();
   const t = target==='dest' ? dest : entry;
   const label = target==='dest' ? 'destination' : 'entry point';
   const bb=document.getElementById('bigBearing'), bd=document.getElementById('bigDist');
@@ -378,6 +437,7 @@ document.getElementById('markBtn').onclick=()=>{
   // watch GPS for the whole timer, keep the most accurate reading
   const wid = navigator.geolocation.watchPosition(
     p=>{ const r={lat:p.coords.latitude,lon:p.coords.longitude,acc:p.coords.accuracy,time:Date.now()};
+         if(!bestSoFar) remember(here);
          if(!bestSoFar || r.acc<bestSoFar.acc){ bestSoFar=r; here=r; localStorage.setItem('here',JSON.stringify(r)); loadDeclination(r); refreshDive(); drawPins(); } },
     e=>{ if(e.code===1) alert('Location is blocked. Check Settings, Privacy and Security, Location Services, Safari Websites.'); },
     {enableHighAccuracy:true,timeout:30000,maximumAge:0});
