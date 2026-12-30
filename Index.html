@@ -1,0 +1,196 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<title>Dive Navigator</title>
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
+<style>
+  html, body { margin:0; height:100%; overflow:hidden; overscroll-behavior:none; position:fixed; width:100%;
+    -webkit-user-select:none; user-select:none; -webkit-touch-callout:none; touch-action:manipulation; }
+  body { font-family:-apple-system,sans-serif; background:#06202e; color:#fff; display:flex; flex-direction:column; }
+  #map { flex:0 0 36%; }
+  .panel { flex:1; padding:10px; padding-bottom:calc(10px + env(safe-area-inset-bottom)); overflow:hidden; }
+  .row { display:flex; gap:8px; margin-bottom:8px; }
+  input { flex:1; font-size:18px; padding:10px; border-radius:8px; border:0; min-width:0; -webkit-user-select:text; user-select:text; }
+  button { flex:1; font-size:18px; padding:16px 8px; border-radius:10px; border:0; background:#0a84ff; color:#fff; font-weight:600; }
+  button.alt { background:#30a46c; }
+  button.sel { outline:3px solid #ffd60a; }
+  #readout { text-align:center; font-size:22px; margin-top:4px; }
+  #arrow { font-size:70px; display:inline-block; transition:transform .3s; }
+  #age { font-size:15px; opacity:.8; }
+  #tip { background:#12394f; border-radius:10px; padding:8px 10px; font-size:14px; line-height:1.3; margin-bottom:8px; }
+  #tip b { color:#ffd60a; }
+  #awake { font-size:13px; opacity:.7; text-align:center; }
+  small { opacity:.7; }
+</style>
+</head>
+<body>
+<div id="map"></div>
+<div class="panel">
+  <div id="tip"><b>Lock your phone first.</b> Triple-click the side button to start Guided Access. It locks the phone to this app, so you can't swipe out or hit other apps by accident. Triple-click again and enter your passcode to exit.</div>
+  <div class="row">
+    <button id="setEntry">Set entry point</button>
+    <button id="markHere" class="alt">Mark current location</button>
+  </div>
+  <small>Destination (decimal degrees, south and west are negative)</small>
+  <div class="row">
+    <input id="lat" placeholder="Latitude" inputmode="decimal">
+    <input id="lon" placeholder="Longitude" inputmode="decimal">
+    <button id="setDest" style="flex:0 0 70px">Set</button>
+  </div>
+  <div class="row">
+    <button id="toDest" class="sel">Go to destination</button>
+    <button id="toEntry">Back to entry</button>
+  </div>
+  <div id="readout">
+    <div id="arrow">⬆</div>
+    <div id="info">Set entry and destination, then mark your location.</div>
+    <div id="age"></div>
+    <div id="awake"></div>
+  </div>
+</div>
+
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<script>
+// ---------- Lockdown: no scroll, no zoom, no bounce ----------
+function block(e){ if(!e.target.closest('input')) e.preventDefault(); }
+document.addEventListener('touchmove', e=>{ if(e.target.closest('#map')) return; block(e); }, {passive:false});
+['gesturestart','gesturechange','gestureend'].forEach(g=>document.addEventListener(g, e=>e.preventDefault()));
+document.addEventListener('contextmenu', e=>e.preventDefault());
+let lastTap=0;
+document.addEventListener('touchend', e=>{ const n=Date.now(); if(n-lastTap<350) e.preventDefault(); lastTap=n; }, {passive:false});
+
+// ---------- Keep the screen awake ----------
+let wakeLock=null;
+async function keepAwake(){
+  const el=document.getElementById('awake');
+  try{
+    if('wakeLock' in navigator){
+      wakeLock = await navigator.wakeLock.request('screen');
+      el.textContent='Screen stays on';
+      wakeLock.addEventListener('release',()=>{ el.textContent='Screen may sleep, tap to fix'; });
+    } else { el.textContent='Keep-awake not supported. Set Auto-Lock to Never in Settings.'; }
+  }catch(err){ el.textContent='Keep-awake failed. Set Auto-Lock to Never in Settings.'; }
+}
+document.addEventListener('visibilitychange',()=>{ if(document.visibilityState==='visible') keepAwake(); });
+document.body.addEventListener('click', ()=>{ if(!wakeLock || wakeLock.released) keepAwake(); });
+keepAwake();
+
+// ---------- Data ----------
+let entry = JSON.parse(localStorage.getItem('entry') || 'null');
+let dest  = JSON.parse(localStorage.getItem('dest')  || 'null');
+let here  = JSON.parse(localStorage.getItem('here')  || 'null');
+let target = 'dest';
+let heading = null;
+
+const map = L.map('map',{zoomControl:false}).setView([20, -157], 4);
+
+// NOAA NCEI color shaded relief bathymetry (global DEM mosaic)
+const bathy = L.GridLayer.extend({
+  createTile: function(coords, done) {
+    const tile = document.createElement('img');
+    const size = 256;
+    const nw = map.unproject([coords.x*size, coords.y*size], coords.z);
+    const se = map.unproject([(coords.x+1)*size, (coords.y+1)*size], coords.z);
+    const a = L.CRS.EPSG3857.project(nw), b = L.CRS.EPSG3857.project(se);
+    tile.onload = () => done(null, tile);
+    tile.onerror = () => done(null, tile);
+    tile.src = 'https://gis.ngdc.noaa.gov/arcgis/rest/services/DEM_mosaics/DEM_global_mosaic_hillshade/ImageServer/exportImage'
+      + '?bbox=' + [a.x,b.y,b.x,a.y].join(',')
+      + '&bboxSR=3857&imageSR=3857&size=256,256&format=jpgpng&f=image';
+    return tile;
+  }
+});
+new bathy({attribution:'Bathymetry: NOAA NCEI', maxZoom:16}).addTo(map);
+
+const mk = {};
+function pin(name, p, color) {
+  if (mk[name]) map.removeLayer(mk[name]);
+  if (!p) return;
+  mk[name] = L.circleMarker([p.lat,p.lon],{radius:9,color:'#fff',weight:2,fillColor:color,fillOpacity:1})
+    .addTo(map).bindTooltip(name,{permanent:true,direction:'top'});
+}
+function drawPins() {
+  pin('Entry', entry, '#ffd60a');
+  pin('Target', dest, '#ff453a');
+  pin('Last fix', here, '#0a84ff');
+  const pts = [entry,dest,here].filter(Boolean).map(p=>[p.lat,p.lon]);
+  if (pts.length) map.fitBounds(pts,{padding:[40,40],maxZoom:17});
+}
+
+function toRad(d){return d*Math.PI/180}
+function toDeg(r){return r*180/Math.PI}
+function distance(a,b){
+  const R=6371000,dLat=toRad(b.lat-a.lat),dLon=toRad(b.lon-a.lon);
+  const x=Math.sin(dLat/2)**2+Math.cos(toRad(a.lat))*Math.cos(toRad(b.lat))*Math.sin(dLon/2)**2;
+  return 2*R*Math.asin(Math.sqrt(x));
+}
+function bearing(a,b){
+  const y=Math.sin(toRad(b.lon-a.lon))*Math.cos(toRad(b.lat));
+  const x=Math.cos(toRad(a.lat))*Math.sin(toRad(b.lat))-Math.sin(toRad(a.lat))*Math.cos(toRad(b.lat))*Math.cos(toRad(b.lon-a.lon));
+  return (toDeg(Math.atan2(y,x))+360)%360;
+}
+const names=['N','NNE','NE','ENE','E','ESE','SE','SSE','S','SSW','SW','WSW','W','WNW','NW','NNW'];
+function compass(b){return names[Math.round(b/22.5)%16]}
+
+function update() {
+  drawPins();
+  const t = target==='dest' ? dest : entry;
+  const label = target==='dest' ? 'destination' : 'entry point';
+  if (!here || !t) { document.getElementById('info').textContent='Need a target and a current fix.'; return; }
+  const d = distance(here,t), b = bearing(here,t);
+  document.getElementById('info').textContent = Math.round(d)+' m ('+Math.round(d*3.281)+' ft), '+Math.round(b)+'° '+compass(b)+' to '+label;
+  const rot = heading===null ? b : (b-heading+360)%360;
+  document.getElementById('arrow').style.transform='rotate('+rot+'deg)';
+  const note = heading===null ? ' Arrow shows true bearing, north is up.' : ' Arrow follows phone heading.';
+  document.getElementById('age').dataset.note = note;
+  tickAge();
+}
+function tickAge(){
+  const el=document.getElementById('age');
+  if(!here){el.textContent='';return;}
+  const s=Math.round((Date.now()-here.time)/1000);
+  const txt = s<60 ? s+' sec' : Math.round(s/60)+' min';
+  el.textContent='Last fix '+txt+' ago.'+(el.dataset.note||'');
+}
+setInterval(tickAge,1000);
+
+function getFix(cb){
+  navigator.geolocation.getCurrentPosition(
+    p=>cb({lat:p.coords.latitude,lon:p.coords.longitude,acc:p.coords.accuracy,time:Date.now()}),
+    e=>alert('No GPS fix: '+e.message+'. Get to the surface with a clear sky view.'),
+    {enableHighAccuracy:true,timeout:30000,maximumAge:0});
+}
+
+document.getElementById('setEntry').onclick=()=>getFix(p=>{entry=p;localStorage.setItem('entry',JSON.stringify(p));here=p;localStorage.setItem('here',JSON.stringify(p));update();});
+document.getElementById('markHere').onclick=()=>getFix(p=>{here=p;localStorage.setItem('here',JSON.stringify(p));update();});
+document.getElementById('setDest').onclick=()=>{
+  const lat=parseFloat(document.getElementById('lat').value), lon=parseFloat(document.getElementById('lon').value);
+  if(isNaN(lat)||isNaN(lon)||Math.abs(lat)>90||Math.abs(lon)>180){alert('Enter valid decimal coordinates.');return;}
+  dest={lat,lon};localStorage.setItem('dest',JSON.stringify(dest));update();
+};
+document.getElementById('toDest').onclick=()=>{target='dest';sel();update();};
+document.getElementById('toEntry').onclick=()=>{target='entry';sel();update();};
+function sel(){
+  document.getElementById('toDest').classList.toggle('sel',target==='dest');
+  document.getElementById('toEntry').classList.toggle('sel',target==='entry');
+}
+
+window.addEventListener('deviceorientation',e=>{
+  if(typeof e.webkitCompassHeading==='number'){heading=e.webkitCompassHeading;update();}
+});
+// iOS needs a tap to allow compass access
+document.body.addEventListener('click',()=>{
+  if(typeof DeviceOrientationEvent!=='undefined' && DeviceOrientationEvent.requestPermission){
+    DeviceOrientationEvent.requestPermission().catch(()=>{});
+  }
+},{once:true});
+
+if(dest){document.getElementById('lat').value=dest.lat;document.getElementById('lon').value=dest.lon;}
+update();
+</script>
+</body>
+</html>
