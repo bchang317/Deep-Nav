@@ -5,65 +5,176 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
-<title>Dive Navigator</title>
+<title>Warp Dive</title>
 <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
 <style>
   html, body { margin:0; height:100%; overflow:hidden; overscroll-behavior:none; position:fixed; width:100%;
     -webkit-user-select:none; user-select:none; -webkit-touch-callout:none; touch-action:manipulation; }
-  body { font-family:-apple-system,sans-serif; background:#06202e; color:#fff; display:flex; flex-direction:column; }
-  #map { flex:0 0 36%; }
-  .panel { flex:1; padding:10px; padding-bottom:calc(10px + env(safe-area-inset-bottom)); overflow:hidden; }
-  .row { display:flex; gap:8px; margin-bottom:8px; }
-  input { flex:1; font-size:18px; padding:10px; border-radius:8px; border:0; min-width:0; -webkit-user-select:text; user-select:text; }
-  button { flex:1; font-size:18px; padding:16px 8px; border-radius:10px; border:0; background:#0a84ff; color:#fff; font-weight:600; }
+  body { font-family:-apple-system,sans-serif; background:#06202e; color:#fff; }
+  .page { display:none; position:absolute; inset:0; flex-direction:column; }
+  .page.active { display:flex; }
+  button { font-size:18px; padding:16px 8px; border-radius:10px; border:0; background:#0a84ff; color:#fff; font-weight:600; }
   button.alt { background:#30a46c; }
+  button.grey { background:#3a4a55; }
   button.sel { outline:3px solid #ffd60a; }
-  #readout { text-align:center; font-size:22px; margin-top:4px; }
-  #arrow { font-size:70px; display:inline-block; transition:transform .3s; }
-  #age { font-size:15px; opacity:.8; }
-  #tip { background:#12394f; border-radius:10px; padding:8px 10px; font-size:14px; line-height:1.3; margin-bottom:8px; }
-  #tip b { color:#ffd60a; }
-  #awake { font-size:13px; opacity:.7; text-align:center; }
-  small { opacity:.7; }
+  input { font-size:18px; padding:10px; border-radius:8px; border:0; min-width:0; -webkit-user-select:text; user-select:text; }
+  .row { display:flex; gap:8px; margin-bottom:8px; }
+  .row > * { flex:1; }
+  .pad { padding:12px; padding-bottom:calc(12px + env(safe-area-inset-bottom)); }
+  h2 { margin:8px 0; }
+  small { opacity:.75; }
+
+  /* Title page */
+  #title { background:#000 url('warp.jpg') center/cover no-repeat; align-items:center; justify-content:center; text-align:center; padding:24px; box-sizing:border-box; }
+  #title h1 { font-size:54px; letter-spacing:3px; margin:0 0 28px; text-shadow:0 0 20px #4aa3ff, 0 0 40px #0a84ff; }
+  #title button { width:70%; max-width:300px; margin-bottom:12px; }
+  #title .note { background:rgba(6,32,46,.8); border-radius:10px; padding:10px 12px; font-size:15px; line-height:1.35; margin-top:10px; max-width:320px; }
+  #title .note b { color:#ffd60a; }
+
+  /* Instructions + settings */
+  .scroll { overflow-y:auto; -webkit-overflow-scrolling:touch; flex:1; }
+  ol.inst { padding-left:22px; line-height:1.45; font-size:17px; }
+  ol.inst li { margin-bottom:12px; }
+
+  /* Dive setup */
+  #map { flex:1 1 auto; min-height:0; }
+  #setupPanel { padding:10px; padding-bottom:calc(10px + env(safe-area-inset-bottom)); background:#06202e; }
+  .label { font-size:14px; font-weight:700; margin:4px 0 2px; color:#ffd60a; }
+  #pickInfo { font-size:14px; min-height:18px; opacity:.9; margin-bottom:6px; }
+  .crosshair { position:absolute; left:50%; top:50%; width:26px; height:26px; margin:-13px 0 0 -13px; pointer-events:none; z-index:500; }
+  .crosshair:before, .crosshair:after { content:''; position:absolute; background:#fff; box-shadow:0 0 3px #000; }
+  .crosshair:before { left:12px; top:0; width:2px; height:26px; }
+  .crosshair:after { top:12px; left:0; height:2px; width:26px; }
+  #mapWrap { position:relative; flex:1 1 auto; min-height:0; display:flex; }
+
+  /* Dive page */
+  #dive { text-align:center; }
+  #bigBearing { font-size:64px; font-weight:800; margin-top:6px; }
+  #bigBearing small { font-size:24px; opacity:.8; }
+  #bigDist { font-size:34px; margin:2px 0 8px; }
+  .stat { font-size:17px; margin:3px 0; opacity:.95; }
+  #timerBox { background:#12394f; border-radius:12px; padding:8px; margin:8px 0; font-size:20px; min-height:30px; }
+  #timerBox b { font-size:34px; }
+  #awake { font-size:13px; opacity:.7; }
 </style>
 </head>
 <body>
-<div id="map"></div>
-<div class="panel">
-  <div id="tip"><b>Lock your phone first.</b> Triple-click the side button to start Guided Access. It locks the phone to this app, so you can't swipe out or hit other apps by accident. Triple-click again and enter your passcode to exit.</div>
-  <div class="row">
-    <button id="setEntry">Set entry point</button>
-    <button id="markHere" class="alt">Mark current location</button>
+
+<!-- PAGE 1: TITLE -->
+<div id="title" class="page active">
+  <h1>WARP DIVE</h1>
+  <button id="startBtn">Start</button>
+  <button id="instBtn" class="grey">Instructions</button>
+  <div class="note"><b>Lock the app to the main screen.</b> Triple-click the side button to lock the phone to this app so you can't swipe out by accident. Triple-click again and enter your passcode to exit. (iPhone's name for this is Guided Access. Turn it on once in Settings, Accessibility, Guided Access.)</div>
+</div>
+
+<!-- INSTRUCTIONS -->
+<div id="instructions" class="page">
+  <div class="pad scroll">
+    <h2>Instructions</h2>
+    <ol class="inst">
+      <li><b>Remember:</b> turn on Location Services and allow it for Safari websites. Open this app while you have signal so the depth map loads.</li>
+      <li><b>Dive Setup:</b> tap the map or type coordinates to set your entry point and your target destination. Choose your timer length in Settings.</li>
+      <li><b>Lock the app to the main screen.</b> Triple-click the side button.</li>
+      <li><b>On the dive:</b> tap Mark location. Send up the DSMB. Wait for the timer. Retrieve the DSMB. Then read your magnetic bearing, distance, and accuracy.</li>
+      <li><b>Remember:</b> this is a surface helper. Your compass, dive computer, and buddy always come first.</li>
+    </ol>
+    <small>More instructions to come.</small>
+    <div class="row" style="margin-top:14px"><button class="grey" data-go="title">Back</button></div>
   </div>
-  <small>Destination (decimal degrees, south and west are negative)</small>
-  <div class="row">
-    <input id="lat" placeholder="Latitude" inputmode="decimal">
-    <input id="lon" placeholder="Longitude" inputmode="decimal">
-    <button id="setDest" style="flex:0 0 70px">Set</button>
+</div>
+
+<!-- PAGE 2: DIVE SETUP -->
+<div id="setup" class="page">
+  <div class="pad" style="padding-bottom:6px">
+    <div class="row" style="margin:0; align-items:center">
+      <h2 style="flex:3">Dive Setup</h2>
+      <button class="grey" id="settingsBtn" style="padding:10px 6px">Settings</button>
+    </div>
   </div>
-  <div class="row">
-    <button id="toDest" class="sel">Go to destination</button>
-    <button id="toEntry">Back to entry</button>
+  <div id="mapWrap"><div id="map" style="flex:1"></div><div class="crosshair"></div></div>
+  <div id="setupPanel">
+    <div id="pickInfo">Move the map so the cross is on the spot, then tap a Set button.</div>
+    <div class="row">
+      <button id="entryHere" class="alt">Entry: use my GPS</button>
+      <button id="entryCross">Set entry at cross</button>
+    </div>
+    <div class="row">
+      <input id="eLat" placeholder="Entry latitude" inputmode="decimal">
+      <input id="eLon" placeholder="Entry longitude" inputmode="decimal">
+      <button id="eSet" style="flex:0 0 60px;padding:10px">Set</button>
+    </div>
+    <div class="row">
+      <button id="destCross">Set target at cross</button>
+    </div>
+    <div class="row">
+      <input id="dLat" placeholder="Target latitude" inputmode="decimal">
+      <input id="dLon" placeholder="Target longitude" inputmode="decimal">
+      <button id="dSet" style="flex:0 0 60px;padding:10px">Set</button>
+    </div>
+    <div class="row">
+      <button class="grey" data-go="title">Back</button>
+      <button id="startDive">Start Dive</button>
+    </div>
   </div>
-  <div id="readout">
-    <div id="arrow">⬆</div>
-    <div id="info">Set entry and destination, then mark your location.</div>
-    <div id="age"></div>
+</div>
+
+<!-- SETTINGS -->
+<div id="settings" class="page">
+  <div class="pad scroll">
+    <h2>Settings</h2>
+    <div class="label">Timer length (how long the phone stays up on the DSMB)</div>
+    <div class="row" id="timerChoices">
+      <button data-min="2">2 min</button>
+      <button data-min="3">3 min</button>
+      <button data-min="4">4 min</button>
+      <button data-min="5">5 min</button>
+    </div>
+    <small>Default is 2 minutes. Your choice is remembered.</small>
+    <div class="label" style="margin-top:14px">Magnetic declination override (degrees, east is positive, west is negative)</div>
+    <div class="row"><input id="declIn" placeholder="Leave blank for automatic"><button id="declSave">Save</button></div>
+    <div class="row" style="margin-top:14px"><button class="grey" data-go="setup">Back to Dive Setup</button></div>
+  </div>
+</div>
+
+<!-- PAGE 3: DIVE -->
+<div id="dive" class="page">
+  <div class="pad scroll">
+    <div id="bigBearing">--</div>
+    <div id="bigDist">--</div>
+    <div class="stat" id="trueB"></div>
+    <div class="stat" id="accStat"></div>
+    <div class="stat" id="age"></div>
+    <div id="timerBox">Tap Mark location when you are ready.</div>
+    <div class="row">
+      <button id="toDest" class="sel">Destination</button>
+      <button id="toEntry">Back to entry</button>
+    </div>
+    <div class="row">
+      <button id="markBtn" class="alt" style="font-size:22px;padding:22px 8px">Mark location</button>
+    </div>
+    <div class="row">
+      <button class="grey" data-go="setup">Back to Setup</button>
+    </div>
     <div id="awake"></div>
+    <small>Surface helper only. Your compass, dive computer, and buddy come first.</small>
   </div>
 </div>
 
 <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
 <script>
-// ---------- Lockdown: no scroll, no zoom, no bounce ----------
-function block(e){ if(!e.target.closest('input')) e.preventDefault(); }
-document.addEventListener('touchmove', e=>{ if(e.target.closest('#map')) return; block(e); }, {passive:false});
-['gesturestart','gesturechange','gestureend'].forEach(g=>document.addEventListener(g, e=>e.preventDefault()));
+// ---------- Lockdown: no page scroll, no pinch zoom, no double-tap zoom ----------
+document.addEventListener('touchmove', e=>{
+  if(e.target.closest('#map') || e.target.closest('.scroll')) return;
+  if(e.target.closest('input')) return;
+  e.preventDefault();
+}, {passive:false});
+['gesturestart','gesturechange','gestureend'].forEach(g=>document.addEventListener(g, e=>{ if(!e.target.closest('#map')) e.preventDefault(); }));
 document.addEventListener('contextmenu', e=>e.preventDefault());
 let lastTap=0;
-document.addEventListener('touchend', e=>{ const n=Date.now(); if(n-lastTap<350) e.preventDefault(); lastTap=n; }, {passive:false});
+document.addEventListener('touchend', e=>{ const n=Date.now(); if(n-lastTap<350 && !e.target.closest('#map')) e.preventDefault(); lastTap=n; }, {passive:false});
 
-// ---------- Keep the screen awake ----------
+// ---------- Keep screen awake ----------
 let wakeLock=null;
 async function keepAwake(){
   const el=document.getElementById('awake');
@@ -71,7 +182,7 @@ async function keepAwake(){
     if('wakeLock' in navigator){
       wakeLock = await navigator.wakeLock.request('screen');
       el.textContent='Screen stays on';
-      wakeLock.addEventListener('release',()=>{ el.textContent='Screen may sleep, tap to fix'; });
+      wakeLock.addEventListener('release',()=>{ el.textContent='Screen may sleep. Tap anywhere to fix.'; });
     } else { el.textContent='Keep-awake not supported. Set Auto-Lock to Never in Settings.'; }
   }catch(err){ el.textContent='Keep-awake failed. Set Auto-Lock to Never in Settings.'; }
 }
@@ -79,16 +190,37 @@ document.addEventListener('visibilitychange',()=>{ if(document.visibilityState==
 document.body.addEventListener('click', ()=>{ if(!wakeLock || wakeLock.released) keepAwake(); });
 keepAwake();
 
-// ---------- Data ----------
+// ---------- Pages ----------
+function go(id){
+  document.querySelectorAll('.page').forEach(p=>p.classList.remove('active'));
+  document.getElementById(id).classList.add('active');
+  if(id==='setup'){ setTimeout(()=>{ map.invalidateSize(); if(!map._fitted) fitAll(); },50); }
+  if(id==='dive'){ refreshDive(); }
+}
+document.querySelectorAll('[data-go]').forEach(b=>b.onclick=()=>go(b.dataset.go));
+document.getElementById('startBtn').onclick=()=>go('setup');
+document.getElementById('instBtn').onclick=()=>go('instructions');
+document.getElementById('settingsBtn').onclick=()=>go('settings');
+document.getElementById('startDive').onclick=()=>go('dive');
+
+// ---------- Saved data ----------
 let entry = JSON.parse(localStorage.getItem('entry') || 'null');
 let dest  = JSON.parse(localStorage.getItem('dest')  || 'null');
 let here  = JSON.parse(localStorage.getItem('here')  || 'null');
+let timerMin = parseInt(localStorage.getItem('timerMin') || '2', 10);
 let target = 'dest';
-let heading = null;
 
-const map = L.map('map',{zoomControl:false}).setView([20, -157], 4);
+// ---------- Timer setting ----------
+function drawTimerChoices(){
+  document.querySelectorAll('#timerChoices button').forEach(b=>{
+    b.classList.toggle('sel', parseInt(b.dataset.min,10)===timerMin);
+    b.onclick=()=>{ timerMin=parseInt(b.dataset.min,10); localStorage.setItem('timerMin',timerMin); drawTimerChoices(); };
+  });
+}
+drawTimerChoices();
 
-// NOAA NCEI color shaded relief bathymetry (global DEM mosaic)
+// ---------- Map (NOAA NCEI bathymetry) ----------
+const map = L.map('map',{zoomControl:true}).setView([47.68, -122.22], 11);
 const bathy = L.GridLayer.extend({
   createTile: function(coords, done) {
     const tile = document.createElement('img');
@@ -107,20 +239,64 @@ const bathy = L.GridLayer.extend({
 new bathy({attribution:'Bathymetry: NOAA NCEI', maxZoom:16}).addTo(map);
 
 const mk = {};
-function pin(name, p, color) {
-  if (mk[name]) map.removeLayer(mk[name]);
-  if (!p) return;
+function pin(name, p, color){
+  if(mk[name]) map.removeLayer(mk[name]);
+  if(!p) return;
   mk[name] = L.circleMarker([p.lat,p.lon],{radius:9,color:'#fff',weight:2,fillColor:color,fillOpacity:1})
     .addTo(map).bindTooltip(name,{permanent:true,direction:'top'});
 }
-function drawPins() {
-  pin('Entry', entry, '#ffd60a');
-  pin('Target', dest, '#ff453a');
-  pin('Last fix', here, '#0a84ff');
-  const pts = [entry,dest,here].filter(Boolean).map(p=>[p.lat,p.lon]);
-  if (pts.length) map.fitBounds(pts,{padding:[40,40],maxZoom:17});
+function drawPins(){ pin('Entry',entry,'#ffd60a'); pin('Target',dest,'#ff453a'); pin('Last fix',here,'#0a84ff'); }
+function fitAll(){
+  const pts=[entry,dest,here].filter(Boolean).map(p=>[p.lat,p.lon]);
+  if(pts.length){ map.fitBounds(pts,{padding:[40,40],maxZoom:16}); map._fitted=true; }
 }
 
+function fmt(p){ return p.lat.toFixed(5)+', '+p.lon.toFixed(5); }
+function info(msg){ document.getElementById('pickInfo').textContent=msg; }
+function setEntry(p){ entry={lat:p.lat,lon:p.lon,time:Date.now()}; localStorage.setItem('entry',JSON.stringify(entry)); document.getElementById('eLat').value=entry.lat.toFixed(6); document.getElementById('eLon').value=entry.lon.toFixed(6); drawPins(); info('Entry set: '+fmt(entry)); }
+function setDest(p){ dest={lat:p.lat,lon:p.lon}; localStorage.setItem('dest',JSON.stringify(dest)); document.getElementById('dLat').value=dest.lat.toFixed(6); document.getElementById('dLon').value=dest.lon.toFixed(6); drawPins(); info('Target set: '+fmt(dest)); }
+function readCoords(latId,lonId){
+  const lat=parseFloat(document.getElementById(latId).value), lon=parseFloat(document.getElementById(lonId).value);
+  if(isNaN(lat)||isNaN(lon)||Math.abs(lat)>90||Math.abs(lon)>180){ alert('Enter valid decimal coordinates. South and west are negative.'); return null; }
+  return {lat,lon};
+}
+document.getElementById('entryCross').onclick=()=>{ const c=map.getCenter(); setEntry({lat:c.lat,lon:c.lng}); };
+document.getElementById('destCross').onclick=()=>{ const c=map.getCenter(); setDest({lat:c.lat,lon:c.lng}); };
+document.getElementById('eSet').onclick=()=>{ const p=readCoords('eLat','eLon'); if(p){ setEntry(p); map.setView([p.lat,p.lon], Math.max(map.getZoom(),14)); } };
+document.getElementById('dSet').onclick=()=>{ const p=readCoords('dLat','dLon'); if(p){ setDest(p); map.setView([p.lat,p.lon], Math.max(map.getZoom(),14)); } };
+document.getElementById('entryHere').onclick=()=>{
+  info('Getting your GPS position...');
+  getBestFix(8000, p=>{ setEntry(p); here=p; localStorage.setItem('here',JSON.stringify(p)); map.setView([p.lat,p.lon],15); info('Entry set from GPS: '+fmt(p)+' (accuracy about '+Math.round(p.acc)+' m)'); });
+};
+if(entry){ document.getElementById('eLat').value=entry.lat; document.getElementById('eLon').value=entry.lon; }
+if(dest){ document.getElementById('dLat').value=dest.lat; document.getElementById('dLon').value=dest.lon; }
+drawPins();
+
+// ---------- GPS ----------
+function geoError(e){
+  if(e.code===1) alert('Location is blocked. Check Settings, Privacy and Security, Location Services, Safari Websites.');
+  else alert('No GPS fix ('+e.message+'). If you are at the surface, try again with open sky.');
+}
+// Collects readings for windowMs and keeps the most accurate one.
+function getBestFix(windowMs, cb){
+  let best=null, done=false, id=null;
+  function finish(){
+    if(done) return; done=true;
+    if(id!==null) navigator.geolocation.clearWatch(id);
+    if(best) cb(best);
+  }
+  id = navigator.geolocation.watchPosition(
+    p=>{
+      const r={lat:p.coords.latitude,lon:p.coords.longitude,acc:p.coords.accuracy,time:Date.now()};
+      if(!best || r.acc<best.acc) best=r;
+      if(!window._firstFix){ window._firstFix=true; setTimeout(()=>{ window._firstFix=false; finish(); }, windowMs); }
+    },
+    e=>{ if(!best){ done=true; navigator.geolocation.clearWatch(id); geoError(e); } },
+    {enableHighAccuracy:true,timeout:30000,maximumAge:0});
+  setTimeout(()=>{ if(!best && !done){ done=true; navigator.geolocation.clearWatch(id); alert('No GPS fix yet. Try again.'); } }, 40000);
+}
+
+// ---------- Math ----------
 function toRad(d){return d*Math.PI/180}
 function toDeg(r){return r*180/Math.PI}
 function distance(a,b){
@@ -136,61 +312,95 @@ function bearing(a,b){
 const names=['N','NNE','NE','ENE','E','ESE','SE','SSE','S','SSW','SW','WSW','W','WNW','NW','NNW'];
 function compass(b){return names[Math.round(b/22.5)%16]}
 
-function update() {
-  drawPins();
+// ---------- Magnetic declination (NOAA, with saved fallback) ----------
+// Declination is degrees east (+) or west (-) of true north. Magnetic = true minus declination.
+let decl = localStorage.getItem('decl'); decl = decl===null ? null : parseFloat(decl);
+let declSource = decl===null ? 'none' : 'saved';
+const manual = localStorage.getItem('declManual');
+if(manual!==null){ decl=parseFloat(manual); declSource='manual'; document.getElementById('declIn').value=manual; }
+document.getElementById('declSave').onclick=()=>{
+  const v=document.getElementById('declIn').value.trim();
+  if(v===''){ localStorage.removeItem('declManual'); localStorage.removeItem('decl'); decl=null; declSource='none'; if(here) loadDeclination(here); alert('Using automatic declination.'); return; }
+  const n=Number(v);
+  if(!isFinite(n)||Math.abs(n)>180){ alert('Enter a number such as 15 or -10.'); return; }
+  localStorage.setItem('declManual',String(n)); decl=n; declSource='manual'; alert('Saved.');
+};
+async function loadDeclination(p){
+  if(declSource==='manual') return;
+  try{
+    const url='https://www.ngdc.noaa.gov/geomag-web/calculators/calculateDeclination?lat1='+p.lat+'&lon1='+p.lon+'&resultFormat=json&key=zNEw7';
+    const r=await fetch(url); const j=await r.json();
+    const d=j.result && j.result[0] && j.result[0].declination;
+    if(typeof d==='number'){ decl=d; declSource='NOAA'; localStorage.setItem('decl',String(d)); refreshDive(); }
+  }catch(e){ /* offline: keep saved value */ }
+}
+function magOf(trueB){ return decl===null ? null : (trueB - decl + 360) % 360; }
+
+// ---------- Dive page ----------
+function refreshDive(){
   const t = target==='dest' ? dest : entry;
   const label = target==='dest' ? 'destination' : 'entry point';
-  if (!here || !t) { document.getElementById('info').textContent='Need a target and a current fix.'; return; }
-  const d = distance(here,t), b = bearing(here,t);
-  document.getElementById('info').textContent = Math.round(d)+' m ('+Math.round(d*3.281)+' ft), '+Math.round(b)+'° '+compass(b)+' to '+label;
-  const rot = heading===null ? b : (b-heading+360)%360;
-  document.getElementById('arrow').style.transform='rotate('+rot+'deg)';
-  const note = heading===null ? ' Arrow shows true bearing, north is up.' : ' Arrow follows phone heading.';
-  document.getElementById('age').dataset.note = note;
+  const bb=document.getElementById('bigBearing'), bd=document.getElementById('bigDist');
+  if(!here || !t){
+    bb.textContent='--'; bd.textContent='Need a target and a fix';
+    document.getElementById('trueB').textContent=''; document.getElementById('accStat').textContent=''; tickAge(); return;
+  }
+  const d=distance(here,t), b=bearing(here,t), m=magOf(b);
+  if(m===null){
+    bb.innerHTML=Math.round(b)+'\u00b0 <small>TRUE '+compass(b)+'</small>';
+    document.getElementById('trueB').textContent='Magnetic not available yet. Open with signal once to load it.';
+  } else {
+    bb.innerHTML=Math.round(m)+'\u00b0 <small>M '+compass(m)+'</small>';
+    document.getElementById('trueB').textContent='True bearing '+Math.round(b)+'\u00b0, declination '+(decl>=0?'+':'')+decl.toFixed(1)+'\u00b0 ('+declSource+')';
+  }
+  bd.textContent=Math.round(d)+' m  /  '+Math.round(d*3.281)+' ft to '+label;
+  const acc=here.acc;
+  document.getElementById('accStat').textContent='Fix accuracy: about '+Math.round(acc)+' m'+(acc>25?'  (poor, consider marking again)':'');
   tickAge();
 }
 function tickAge(){
   const el=document.getElementById('age');
-  if(!here){el.textContent='';return;}
+  if(!here){ el.textContent=''; return; }
   const s=Math.round((Date.now()-here.time)/1000);
-  const txt = s<60 ? s+' sec' : Math.round(s/60)+' min';
-  el.textContent='Last fix '+txt+' ago.'+(el.dataset.note||'');
+  el.textContent='Last fix '+(s<60 ? s+' sec' : Math.round(s/60)+' min')+' ago';
 }
 setInterval(tickAge,1000);
 
-function getFix(cb){
-  navigator.geolocation.getCurrentPosition(
-    p=>cb({lat:p.coords.latitude,lon:p.coords.longitude,acc:p.coords.accuracy,time:Date.now()}),
-    e=>alert('No GPS fix: '+e.message+'. Get to the surface with a clear sky view.'),
+// ---------- Mark location + countdown ----------
+let countdown=null;
+function fmtClock(s){ const m=Math.floor(s/60), r=s%60; return m+':'+String(r).padStart(2,'0'); }
+document.getElementById('markBtn').onclick=()=>{
+  if(countdown){ clearInterval(countdown); countdown=null; }
+  const box=document.getElementById('timerBox');
+  const total=timerMin*60; const startT=Date.now();
+  let bestSoFar=null;
+  box.innerHTML='Send up the DSMB. Time left <b id="tl">'+fmtClock(total)+'</b><br><small>Collecting the best GPS fix...</small>';
+  // watch GPS for the whole timer, keep the most accurate reading
+  const wid = navigator.geolocation.watchPosition(
+    p=>{ const r={lat:p.coords.latitude,lon:p.coords.longitude,acc:p.coords.accuracy,time:Date.now()};
+         if(!bestSoFar || r.acc<bestSoFar.acc){ bestSoFar=r; here=r; localStorage.setItem('here',JSON.stringify(r)); loadDeclination(r); refreshDive(); drawPins(); } },
+    e=>{ if(e.code===1) alert('Location is blocked. Check Settings, Privacy and Security, Location Services, Safari Websites.'); },
     {enableHighAccuracy:true,timeout:30000,maximumAge:0});
-}
-
-document.getElementById('setEntry').onclick=()=>getFix(p=>{entry=p;localStorage.setItem('entry',JSON.stringify(p));here=p;localStorage.setItem('here',JSON.stringify(p));update();});
-document.getElementById('markHere').onclick=()=>getFix(p=>{here=p;localStorage.setItem('here',JSON.stringify(p));update();});
-document.getElementById('setDest').onclick=()=>{
-  const lat=parseFloat(document.getElementById('lat').value), lon=parseFloat(document.getElementById('lon').value);
-  if(isNaN(lat)||isNaN(lon)||Math.abs(lat)>90||Math.abs(lon)>180){alert('Enter valid decimal coordinates.');return;}
-  dest={lat,lon};localStorage.setItem('dest',JSON.stringify(dest));update();
+  countdown=setInterval(()=>{
+    const left=Math.max(0,total-Math.round((Date.now()-startT)/1000));
+    const el=document.getElementById('tl'); if(el) el.textContent=fmtClock(left);
+    if(left<=0){
+      clearInterval(countdown); countdown=null; navigator.geolocation.clearWatch(wid);
+      if(navigator.vibrate) navigator.vibrate([300,150,300]);
+      box.innerHTML = bestSoFar ? 'Time is up. Retrieve the DSMB.<br><small>Best fix about '+Math.round(bestSoFar.acc)+' m accuracy.</small>'
+                                : 'Time is up. No GPS fix was received. Retrieve the DSMB and try again.';
+    }
+  },1000);
 };
-document.getElementById('toDest').onclick=()=>{target='dest';sel();update();};
-document.getElementById('toEntry').onclick=()=>{target='entry';sel();update();};
-function sel(){
+
+document.getElementById('toDest').onclick=()=>{ target='dest'; selBtns(); refreshDive(); };
+document.getElementById('toEntry').onclick=()=>{ target='entry'; selBtns(); refreshDive(); };
+function selBtns(){
   document.getElementById('toDest').classList.toggle('sel',target==='dest');
   document.getElementById('toEntry').classList.toggle('sel',target==='entry');
 }
 
-window.addEventListener('deviceorientation',e=>{
-  if(typeof e.webkitCompassHeading==='number'){heading=e.webkitCompassHeading;update();}
-});
-// iOS needs a tap to allow compass access
-document.body.addEventListener('click',()=>{
-  if(typeof DeviceOrientationEvent!=='undefined' && DeviceOrientationEvent.requestPermission){
-    DeviceOrientationEvent.requestPermission().catch(()=>{});
-  }
-},{once:true});
-
-if(dest){document.getElementById('lat').value=dest.lat;document.getElementById('lon').value=dest.lon;}
-update();
+if(here) loadDeclination(here);
 </script>
 </body>
 </html>
