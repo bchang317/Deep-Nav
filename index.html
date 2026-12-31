@@ -70,6 +70,7 @@
   #divePad button { padding:12px 8px; }
   #miniMap { flex:1; height:auto; min-height:80px; margin-bottom:6px; }
   #holdBack { touch-action:none; }
+  #dive.locked button:not(#lockBtn) { opacity:.35; }
   #holdPop { display:none; position:fixed; left:50%; top:45%; transform:translate(-50%,-50%); z-index:2000; pointer-events:none; background:rgba(0,0,0,.9); border:3px solid #ffd60a; border-radius:18px; padding:20px 34px; text-align:center; font-size:20px; }
   #holdPop b { display:block; font-size:90px; }
 </style>
@@ -81,14 +82,16 @@
   <h1>WARP DIVE</h1>
   <button id="startBtn">Start</button>
   <button id="instBtn" class="grey">Instructions</button>
-  <div class="note"><b>Lock the app to the main screen.</b> Triple-click the side button to lock the phone to this app so you can't swipe out by accident. Triple-click again and enter your passcode to exit. (iPhone's name for this is Guided Access. Turn it on once in Settings, Accessibility, Guided Access.)</div>
+  <button id="logBtn" class="grey">Dive Log</button>
+  <button id="lockNoteBtn" style="width:90%;max-width:320px;padding:8px;font-size:14px;background:rgba(6,32,46,.85);color:#ffd60a">Lock the app to the main screen</button>
+  <div class="note" id="lockNote" style="display:none;margin-top:0">Triple-click the side button to lock the phone to this app so you can't swipe out by accident. Triple-click again and enter your passcode to exit. (iPhone's name for this is Guided Access. Turn it on once in Settings, Accessibility, Guided Access.)</div>
 </div>
 
 <!-- INSTRUCTIONS -->
 <div id="instructions" class="page">
   <div class="pad scroll">
     <h2>Instructions</h2>
-    <p class="inst" style="line-height:1.45"><b>Why Warp Dive:</b> Warp Dive helps divers check their position relative to a target during a dive. Send your phone to the surface on a DSMB in a waterproof case, let it grab a GPS fix, then reel it in to see the bearing and distance to your target or entry point.</p>
+    <p class="inst" style="line-height:1.45">Warp Dive helps divers determine their approximate current position relative to a target without needing to surface. It can also be used to determine the approximate position of new objects or wrecks without surfacing.</p>
     <ul class="inst" style="padding-left:20px;line-height:1.45">
       <li><b>Safety:</b> This should not be used as a primary navigation tool and is only meant to be an aid. Use this at your own risk, within your training level and comfort.</li>
       <li><b>Equipment:</b> smartphone, DSMB, and Dive Volk case (or equivalent).</li>
@@ -98,10 +101,20 @@
     <div class="inst" style="line-height:1.45">
       <p><b>1) Dive Setup:</b> tap a Set button or type coordinates to set your entry point and your target destination. Choose your timer length in Settings.</p>
       <p><b>2) Lock the app to the main screen.</b> Triple-click the side button.</p>
+      <p><b>Accuracy:</b> All positions are estimates. GPS has some error, and current or a long line can carry your DSMB away from your actual underwater position. The fix accuracy reading covers only GPS error, not DSMB drift.</p>
       <p><b>3) On the dive:</b> tap Mark location. Send up the DSMB. Wait for the timer. Retrieve the DSMB. Then read your magnetic bearing, distance, and accuracy.</p>
     </div>
     <!-- end of instructions -->
     <div class="row" style="margin-top:14px"><button class="grey" data-go="title">Home</button></div>
+  </div>
+</div>
+
+<!-- DIVE LOG -->
+<div id="log" class="page">
+  <div class="pad scroll" style="min-height:0">
+    <h2 id="logTitle">Dive Log</h2>
+    <div id="logBody"></div>
+    <input type="file" id="importFile" accept=".txt,text/plain" style="display:none">
   </div>
 </div>
 
@@ -185,12 +198,14 @@
     </div>
     <div id="miniMap"></div>
     <div class="row">
-      <button class="grey" id="holdBack">Hold 3 sec: Back to Setup</button>
+      <button class="grey" id="holdBack" style="font-size:16px">Hold: Back to Setup</button>
+      <button class="grey" id="lockBtn" style="font-size:16px;position:relative;z-index:1600;touch-action:none">Hold: Lock</button>
     </div>
     <div id="awake" style="display:none"></div>
   </div>
 </div>
 
+<div id="lockShield" style="display:none;position:fixed;inset:0;z-index:1500;touch-action:none"></div>
 <div id="holdPop">Keep holding<b id="holdNum">3</b></div>
 
 <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
@@ -226,6 +241,8 @@ keepAwake();
 function go(id){
   document.querySelectorAll('.page').forEach(p=>p.classList.remove('active'));
   document.getElementById(id).classList.add('active');
+  setLocked(false);
+  if(id==='log'){ renderLog(); }
   if(id==='setup'){ setTimeout(()=>{ map.invalidateSize(); if(!map._fitted) fitAll(); },50); }
   if(id==='dive'){ setTimeout(()=>{ mini.invalidateSize(); refreshDive(); },50); }
 }
@@ -233,7 +250,9 @@ document.querySelectorAll('[data-go]').forEach(b=>b.onclick=()=>go(b.dataset.go)
 document.getElementById('startBtn').onclick=()=>go('setup');
 document.getElementById('instBtn').onclick=()=>go('instructions');
 document.getElementById('settingsBtn').onclick=()=>go('settings');
-document.getElementById('startDive').onclick=()=>go('dive');
+document.getElementById('startDive').onclick=()=>{ newDive(); go('dive'); };
+document.getElementById('logBtn').onclick=()=>go('log');
+document.getElementById('lockNoteBtn').onclick=()=>{ const n=document.getElementById('lockNote'); n.style.display = n.style.display==='none' ? 'block' : 'none'; };
 
 // ---------- Saved data ----------
 let entry = JSON.parse(localStorage.getItem('entry') || 'null');
@@ -556,12 +575,13 @@ document.getElementById('markBtn').onclick=()=>{
   const box=document.getElementById('timerMsg');
   const total=timerMin*60; const startT=Date.now();
   let bestSoFar=null;
+  logIdx=null;
   box.innerHTML='Send up the DSMB. Time left <b id="tl">'+fmtClock(total)+'</b><br><small>Collecting the best GPS fix...</small>';
   // watch GPS for the whole timer, keep the most accurate reading
   const wid = markWatch = navigator.geolocation.watchPosition(
     p=>{ const r={lat:p.coords.latitude,lon:p.coords.longitude,acc:p.coords.accuracy,time:Date.now()};
          if(!bestSoFar) remember(here);
-         if(!bestSoFar || r.acc<bestSoFar.acc){ bestSoFar=r; here=r; localStorage.setItem('here',JSON.stringify(r)); loadDeclination(r); refreshDive(); drawPins(); } },
+         if(!bestSoFar || r.acc<bestSoFar.acc){ bestSoFar=r; here=r; logMark(r); localStorage.setItem('here',JSON.stringify(r)); loadDeclination(r); refreshDive(); drawPins(); } },
     e=>{ if(e.code===1) alert('Location is blocked. Check Settings, Privacy and Security, Location Services, Safari Websites.'); },
     {enableHighAccuracy:true,timeout:30000,maximumAge:0});
   countdown=setInterval(()=>{
@@ -584,6 +604,110 @@ function selBtns(){
   document.getElementById('toDest').classList.toggle('sel',target==='dest');
   document.getElementById('toEntry').classList.toggle('sel',target==='entry');
 }
+
+// ---------- Screen lock (hold 3 sec to lock or unlock) ----------
+let locked=false;
+function setLocked(on){
+  locked=on;
+  document.getElementById('lockShield').style.display=on?'block':'none';
+  document.getElementById('dive').classList.toggle('locked',on);
+  document.getElementById('lockBtn').textContent=on?'Hold: Unlock':'Hold: Lock';
+}
+const lockBtn=document.getElementById('lockBtn');
+lockBtn.addEventListener('pointerdown', ()=>{
+  cancelHold();
+  const start=Date.now();
+  document.getElementById('holdNum').textContent='3';
+  document.getElementById('holdPop').style.display='block';
+  holdTimer=setInterval(()=>{
+    const left=3000-(Date.now()-start);
+    if(left<=0){ cancelHold(); setLocked(!locked); return; }
+    document.getElementById('holdNum').textContent=Math.ceil(left/1000);
+  },100);
+});
+['pointerup','pointercancel','pointerleave'].forEach(n=>lockBtn.addEventListener(n,cancelHold));
+
+// ---------- Dive log ----------
+let dives=JSON.parse(localStorage.getItem('dives') || '[]');
+let diveId=Number(localStorage.getItem('diveId'));
+let logIdx=null;
+function saveDives(){ localStorage.setItem('dives',JSON.stringify(dives)); }
+function nextNumber(){ return dives.reduce((m,d)=>Math.max(m,d.n),0)+1; }
+function newDive(){
+  const d={id:Date.now(), n:nextNumber(), date:Date.now(), entry:entry, target:dest, marks:[]};
+  dives.push(d); diveId=d.id; localStorage.setItem('diveId',String(d.id)); saveDives();
+  marks=[]; localStorage.removeItem('marks'); drawPins();
+}
+function logMark(r){
+  const d=dives.find(x=>x.id===diveId);
+  if(!d) return;
+  if(logIdx===null) logIdx=d.marks.push(r)-1; else d.marks[logIdx]=r;
+  saveDives();
+}
+function pad2(n){ return String(n).padStart(2,'0'); }
+function dayText(ms){ const t=new Date(ms); return t.getFullYear()+'-'+pad2(t.getMonth()+1)+'-'+pad2(t.getDate()); }
+function clockText(ms){ const t=new Date(ms), h=t.getHours(); return (h%12||12)+':'+pad2(t.getMinutes())+' '+(h<12?'AM':'PM'); }
+function coordText(p){ return p ? p.lat.toFixed(5)+', '+p.lon.toFixed(5) : 'not set'; }
+function markText(m,i){ return 'Mark '+(i+1)+'  '+clockText(m.time)+'  '+coordText(m)+'  accuracy '+Math.round(m.acc)+' m'; }
+function exportText(d){
+  return ['WARP DIVE LOG','Dive '+d.n,'Date: '+dayText(d.date),'','Entry: '+coordText(d.entry),'Target: '+coordText(d.target),''].concat(d.marks.map(markText)).join('\n')+'\n';
+}
+function addButton(label,cls,fn){
+  const b=document.createElement('button');
+  b.textContent=label; b.className=cls; b.style.cssText='display:block;width:100%;margin-bottom:8px'; b.onclick=fn;
+  document.getElementById('logBody').appendChild(b);
+}
+function addLine(text){
+  const p=document.createElement('p');
+  p.textContent=text; p.style.lineHeight='1.4';
+  document.getElementById('logBody').appendChild(p);
+}
+function renderLog(){
+  document.getElementById('logTitle').textContent='Dive Log';
+  document.getElementById('logBody').innerHTML='';
+  if(!dives.length) addLine('No dives yet. Each tap of Start Dive creates one.');
+  dives.slice().reverse().forEach(d=>addButton('Dive '+d.n+'  |  '+dayText(d.date)+' '+clockText(d.date)+'  |  '+d.marks.length+' marks','grey',()=>showDive(d)));
+  addButton('Import a saved dive','',()=>document.getElementById('importFile').click());
+  addButton('Home','grey',()=>go('title'));
+}
+function showDive(d){
+  document.getElementById('logTitle').textContent='Dive '+d.n;
+  document.getElementById('logBody').innerHTML='';
+  addLine('Date: '+dayText(d.date)+' '+clockText(d.date));
+  addLine('Entry: '+coordText(d.entry));
+  addLine('Target: '+coordText(d.target));
+  if(!d.marks.length) addLine('No marks recorded.');
+  d.marks.forEach((m,i)=>addLine(markText(m,i)));
+  addButton('Export','',()=>exportDive(d));
+  addButton('Delete','red',()=>{ if(confirm('Delete Dive '+d.n+'? This cannot be undone.')){ dives=dives.filter(x=>x.id!==d.id); saveDives(); renderLog(); } });
+  addButton('Back to Dive Log','grey',renderLog);
+}
+function exportDive(d){
+  const name='warp-dive-'+dayText(d.date)+'-dive-'+d.n+'.txt';
+  const file=new File([exportText(d)],name,{type:'text/plain'});
+  if(navigator.canShare && navigator.canShare({files:[file]})){ navigator.share({files:[file]}).catch(()=>{}); return; }
+  const a=document.createElement('a');
+  a.href=URL.createObjectURL(file); a.download=name; a.click();
+}
+function parseDive(text){
+  const day=text.match(/Date: (\d{4})-(\d\d)-(\d\d)/);
+  if(!text.startsWith('WARP DIVE LOG') || !day) return null;
+  const at=(h,m)=>new Date(+day[1],+day[2]-1,+day[3],h,m).getTime();
+  const point=label=>{ const x=text.match(new RegExp(label+': (-?[\\d.]+), (-?[\\d.]+)')); return x ? {lat:+x[1],lon:+x[2]} : null; };
+  const found=[...text.matchAll(/Mark \d+\s+(\d+):(\d\d) (AM|PM)\s+(-?[\d.]+), (-?[\d.]+)\s+accuracy (\d+) m/g)]
+    .map(x=>({time:at((+x[1]%12)+(x[3]==='PM'?12:0),+x[2]), lat:+x[4], lon:+x[5], acc:+x[6]}));
+  return {id:Date.now(), n:nextNumber(), date:found.length?found[0].time:at(12,0), entry:point('Entry'), target:point('Target'), marks:found};
+}
+document.getElementById('importFile').onchange=async e=>{
+  const f=e.target.files[0];
+  if(!f) return;
+  const d=parseDive((await f.text()).replace(/\r/g,''));
+  e.target.value='';
+  if(!d){ alert('That file is not a Warp Dive log.'); return; }
+  const body=x=>exportText(x).split('\n').slice(2).join('\n');
+  if(dives.some(x=>body(x)===body(d))){ alert('That dive is already in your log.'); return; }
+  dives.push(d); saveDives(); renderLog();
+};
 
 if(here) loadDeclination(here);
 </script>
