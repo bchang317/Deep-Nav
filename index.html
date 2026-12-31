@@ -118,8 +118,6 @@
     <div id="pickInfo">Move the map so the cross is on the spot, then tap a Set button.</div>
     <div class="row">
       <select id="siteSel" style="flex:3;font-size:16px;padding:8px;border-radius:8px;min-width:0"><option value="">Dive sites...</option></select>
-      <button id="siteEntry" class="alt" style="padding:8px 4px;font-size:15px">Entry</button>
-      <button id="siteDest" class="red" style="padding:8px 4px;font-size:15px">Target</button>
     </div>
     <div class="row">
       <button id="entryHere" class="alt">Entry: use my GPS</button>
@@ -166,7 +164,13 @@
 <!-- PAGE 3: DIVE -->
 <div id="dive" class="page">
   <div class="pad" id="divePad">
-    <div id="bigBearing">--</div>
+    <div style="display:flex;align-items:center;gap:6px">
+      <div id="arrowBox" style="width:80px;font-size:11px;line-height:1.1">
+        <svg viewBox="0 0 100 100" width="72" height="72"><circle cx="50" cy="50" r="47" fill="#12394f" stroke="#fff" stroke-width="3"/><path id="arrowPath" d="M50 8 L74 76 L50 60 L26 76 Z" fill="#e5383b" stroke="#fff" stroke-width="2" opacity="0.25"/></svg>
+        <div id="arrowHint">Tap for compass</div>
+      </div>
+      <div id="bigBearing" style="flex:1">--</div>
+    </div>
     <div id="bigDist">--</div>
     <div id="timerBox">
       <div id="readings"><div class="stat" id="trueB"></div><div class="stat" id="accStat"></div><div class="stat" id="age"></div></div>
@@ -375,9 +379,7 @@ const SITES=[
 const siteSel=document.getElementById('siteSel');
 SITES.forEach((s,i)=>{ const o=document.createElement('option'); o.value=i; o.textContent=s[0]+' ('+s[1]+')'; siteSel.appendChild(o); });
 function pickedSite(){ if(siteSel.value===''){ alert('Choose a dive site first.'); return null; } const s=SITES[siteSel.value]; return {lat:s[2],lon:s[3],note:s[4]}; }
-siteSel.onchange=()=>{ const p=pickedSite(); if(p){ map.setView([p.lat,p.lon],15); info(p.note+'. Tap Entry or Target to use it.'); } };
-document.getElementById('siteEntry').onclick=()=>{ const p=pickedSite(); if(p){ setEntry(p); map.setView([p.lat,p.lon],15); } };
-document.getElementById('siteDest').onclick=()=>{ const p=pickedSite(); if(p){ setDest(p); map.setView([p.lat,p.lon],15); } };
+siteSel.onchange=()=>{ const p=pickedSite(); if(p){ map.setView([p.lat,p.lon],15); info(p.note+'. Now tap Set entry at cross or Set target at cross.'); } };
 
 // ---------- GPS ----------
 function geoError(e){
@@ -446,6 +448,7 @@ function magOf(trueB){ return decl===null ? null : (trueB - decl + 360) % 360; }
 // ---------- Dive page ----------
 function refreshDive(){
   drawMini();
+  updateArrow();
   const t = target==='dest' ? dest : entry;
   const label = target==='dest' ? 'destination' : 'entry point';
   const bb=document.getElementById('bigBearing'), bd=document.getElementById('bigDist');
@@ -459,7 +462,7 @@ function refreshDive(){
     document.getElementById('trueB').textContent='Magnetic not available yet. Open with signal once to load it.';
   } else {
     bb.innerHTML=Math.round(m)+'\u00b0 <small>M '+compass(m)+'</small>';
-    document.getElementById('trueB').textContent='True bearing '+Math.round(b)+'\u00b0, declination '+(decl>=0?'+':'')+decl.toFixed(1)+'\u00b0 ('+declSource+')';
+    document.getElementById('trueB').textContent='';
   }
   bd.textContent=Math.round(d)+' m  /  '+Math.round(d*3.281)+' ft to '+label;
   const acc=here.acc;
@@ -473,6 +476,29 @@ function tickAge(){
   el.textContent='Last fix '+(s<60 ? s+' sec' : Math.round(s/60)+' min')+' ago';
 }
 setInterval(tickAge,1000);
+
+// ---------- Compass arrow ----------
+let heading=null;
+function updateArrow(){
+  const path=document.getElementById('arrowPath');
+  const t = target==='dest' ? dest : entry;
+  path.setAttribute('fill', target==='dest' ? '#e5383b' : '#30a46c');
+  const m = (here && t) ? magOf(bearing(here,t)) : null;
+  const ready = m!==null && heading!==null;
+  path.setAttribute('opacity', ready ? '1' : '0.25');
+  if(ready) path.setAttribute('transform','rotate('+((m-heading+360)%360)+' 50 50)');
+  document.getElementById('arrowHint').textContent = heading===null ? 'Tap for compass' : 'Hold flat';
+}
+window.addEventListener('deviceorientation', e=>{
+  if(typeof e.webkitCompassHeading==='number' && e.webkitCompassHeading>=0){ heading=e.webkitCompassHeading; updateArrow(); }
+});
+function askCompass(){
+  if(typeof DeviceOrientationEvent!=='undefined' && DeviceOrientationEvent.requestPermission){
+    DeviceOrientationEvent.requestPermission().catch(()=>{});
+  }
+}
+document.getElementById('arrowBox').addEventListener('click', askCompass);
+document.getElementById('startDive').addEventListener('click', askCompass);
 
 // ---------- Mark location + countdown ----------
 let countdown=null, markWatch=null, msgTimeout=null;
@@ -502,11 +528,31 @@ holdBtn.addEventListener('pointerdown', ()=>{
   },100);
 });
 ['pointerup','pointercancel','pointerleave'].forEach(n=>holdBtn.addEventListener(n,cancelHold));
+// Hold 3 seconds to stop GPS
+let skipClick=false;
+const stopBtn=document.getElementById('markBtn');
+stopBtn.style.touchAction='none';
+stopBtn.addEventListener('pointerdown', ()=>{
+  skipClick=false;
+  if(!countdown) return;
+  skipClick=true;
+  cancelHold();
+  const start=Date.now();
+  document.getElementById('holdNum').textContent='3';
+  document.getElementById('holdPop').style.display='block';
+  holdTimer=setInterval(()=>{
+    const left=3000-(Date.now()-start);
+    if(left<=0){ cancelHold(); if(countdown) endMark(); return; }
+    document.getElementById('holdNum').textContent=Math.ceil(left/1000);
+  },100);
+});
+['pointerup','pointercancel','pointerleave'].forEach(n=>stopBtn.addEventListener(n,cancelHold));
 function fmtClock(s){ const m=Math.floor(s/60), r=s%60; return m+':'+String(r).padStart(2,'0'); }
 document.getElementById('markBtn').onclick=()=>{
-  if(countdown){ endMark(); return; }
+  if(skipClick){ skipClick=false; return; }
+  if(countdown) return;
   clearTimeout(msgTimeout); showMsg(true);
-  document.getElementById('markBtn').textContent='Stop GPS';
+  document.getElementById('markBtn').textContent='Hold 3 sec: Stop GPS';
   const box=document.getElementById('timerMsg');
   const total=timerMin*60; const startT=Date.now();
   let bestSoFar=null;
