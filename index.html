@@ -66,6 +66,11 @@
   #timerBox { font-size:17px; margin:6px 0; padding:6px; }
   #timerBox b { font-size:28px; }
   #timerBox .stat { font-size:14px; margin:1px 0; }
+  #timerBox { display:flex; flex-direction:column; }
+  #readings { order:2; }
+  #crossLine { font-size:13px; opacity:.9; margin-bottom:6px; }
+  input.flash { animation:flash 1s ease 3; }
+  @keyframes flash { 50% { background:#ffd60a; } }
   #divePad .row { margin-bottom:6px; flex-shrink:0; }
   #divePad button { padding:12px 8px; }
   #miniMap { flex:1; height:auto; min-height:80px; margin-bottom:6px; }
@@ -91,18 +96,19 @@
 <div id="instructions" class="page">
   <div class="pad scroll">
     <h2>Instructions</h2>
-    <p class="inst" style="line-height:1.45">Warp Dive helps divers determine their approximate current position relative to a target without needing to surface. It can also be used to determine the approximate position of new objects or wrecks without surfacing.</p>
+    <p class="inst" style="line-height:1.45">Warp Dive helps divers determine their approximate position relative to a target without needing to surface. It can also be used to determine the approximate position of new objects or wrecks without surfacing.</p>
     <ul class="inst" style="padding-left:20px;line-height:1.45">
       <li><b>Safety:</b> This should not be used as a primary navigation tool and is only meant to be an aid. Use this at your own risk, within your training level and comfort.</li>
       <li><b>Equipment:</b> smartphone, DSMB, and Dive Volk case (or equivalent).</li>
       <li>This app uses GPS data from your phone and runs in your default web browser. Please make sure Location Services is on in your phone's settings, including for your browser.</li>
+      <li><b>Accuracy:</b> All positions are estimates. GPS has some error, and current or a long line can carry your DSMB away from your actual underwater position. The fix accuracy reading covers only GPS error, not DSMB drift.</li>
       <li><b>Remember:</b> open this app while you have signal so the depth map loads.</li>
     </ul>
     <div class="inst" style="line-height:1.45">
-      <p><b>1) Dive Setup:</b> tap a Set button or type coordinates to set your entry point and your target destination. Choose your timer length in Settings.</p>
+      <p><b>1) Dive Setup:</b> pick a dive site to set your entry, or tap a Set button or type coordinates. Set your target. Choose your timer length in Settings.</p>
       <p><b>2) Lock the app to the main screen.</b> Triple-click the side button.</p>
-      <p><b>Accuracy:</b> All positions are estimates. GPS has some error, and current or a long line can carry your DSMB away from your actual underwater position. The fix accuracy reading covers only GPS error, not DSMB drift.</p>
-      <p><b>3) On the dive:</b> tap Mark location. Send up the DSMB. Wait for the timer. Retrieve the DSMB. Then read your magnetic bearing, distance, and accuracy.</p>
+      <p><b>3) On the dive:</b> once below the surface, tap Mark location and send up the DSMB. The countdown starts when the phone gets its first GPS signal. Retrieve the DSMB, then read your magnetic bearing, distance, and accuracy.</p>
+      <p><b>You don't need to wait out the full timer.</b> GPS can lock within seconds, but may take longer. Give the DSMB at least 30 seconds on the surface, retrieve it, and check the accuracy. If there's no new fix, send it up again.</p>
     </div>
     <!-- end of instructions -->
     <div class="row" style="margin-top:14px"><button class="grey" data-go="title">Home</button></div>
@@ -129,6 +135,7 @@
   <div id="mapWrap"><div id="map" style="flex:1"></div><div class="crosshair"></div></div>
   <div id="setupPanel">
     <div id="pickInfo">Move the map so the cross is on the spot, then tap a Set button.</div>
+    <div id="crossLine"></div>
     <div class="row">
       <select id="siteSel" style="flex:3;font-size:16px;padding:8px;border-radius:8px;min-width:0"><option value="">Dive sites...</option></select>
     </div>
@@ -190,7 +197,7 @@
       <div id="timerMsg" style="display:none"></div>
     </div>
     <div class="row">
-      <button id="toDest" class="red sel">Destination</button>
+      <button id="toDest" class="red sel">Target</button>
       <button id="toEntry" class="alt">Back to entry</button>
     </div>
     <div class="row">
@@ -199,7 +206,7 @@
     <div id="miniMap"></div>
     <div class="row">
       <button class="grey" id="holdBack" style="font-size:16px">Hold: Back to Setup</button>
-      <button class="grey" id="lockBtn" style="font-size:16px;position:relative;z-index:1600;touch-action:none">Hold: Lock</button>
+      <button class="grey" id="lockBtn" style="font-size:16px;position:relative;z-index:1600;touch-action:none">Hold: Lock Screen</button>
     </div>
     <div id="awake" style="display:none"></div>
   </div>
@@ -303,7 +310,8 @@ const NoaaChart = L.GridLayer.extend({
   }
 });
 const chart = new NoaaChart({attribution:'Chart: NOAA', maxZoom:16});
-L.control.layers({'Relief':relief,'Depth chart':chart}, null, {collapsed:false}).addTo(map);
+const street = L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {attribution:'© OpenStreetMap contributors', maxZoom:19});
+L.control.layers({'Relief':relief,'Depth chart':chart,'Street map':street}, null, {collapsed:false}).addTo(map);
 
 // Small map on the Dive page
 const mini = L.map('miniMap',{zoomControl:false,dragging:false,touchZoom:false,doubleClickZoom:false,scrollWheelZoom:false,boxZoom:false,keyboard:false}).setView([47.68,-122.22],11);
@@ -398,7 +406,18 @@ const SITES=[
 const siteSel=document.getElementById('siteSel');
 SITES.forEach((s,i)=>{ const o=document.createElement('option'); o.value=i; o.textContent=s[0]+' ('+s[1]+')'; siteSel.appendChild(o); });
 function pickedSite(){ if(siteSel.value===''){ alert('Choose a dive site first.'); return null; } const s=SITES[siteSel.value]; return {lat:s[2],lon:s[3],note:s[4]}; }
-siteSel.onchange=()=>{ const p=pickedSite(); if(p){ map.setView([p.lat,p.lon],15); info(p.note+'. Now tap Set entry at cross or Set target at cross.'); } };
+function showCross(){ const c=map.getCenter(); document.getElementById('crossLine').textContent='Cross: '+c.lat.toFixed(5)+', '+c.lng.toFixed(5); }
+map.on('move', showCross);
+showCross();
+function flash(id){ const el=document.getElementById(id); el.classList.remove('flash'); void el.offsetWidth; el.classList.add('flash'); }
+siteSel.onchange=()=>{
+  if(siteSel.value==='') return;
+  const p=pickedSite();
+  map.setView([p.lat,p.lon],15);
+  setEntry(p);
+  info('Entry set to '+SITES[siteSel.value][0]+' ('+p.note+')');
+  flash('eLat'); flash('eLon');
+};
 
 // ---------- GPS ----------
 function geoError(e){
@@ -469,7 +488,7 @@ function refreshDive(){
   drawMini();
   updateArrow();
   const t = target==='dest' ? dest : entry;
-  const label = target==='dest' ? 'destination' : 'entry point';
+  const label = target==='dest' ? 'target' : 'entry point';
   const bb=document.getElementById('bigBearing'), bd=document.getElementById('bigDist');
   if(!here || !t){
     bb.textContent='--'; bd.textContent='Need a target and a fix';
@@ -490,7 +509,7 @@ function refreshDive(){
 }
 function tickAge(){
   const el=document.getElementById('age');
-  if(!here){ el.textContent='Tap Mark location when you are ready.'; return; }
+  if(!here){ el.textContent = document.getElementById('markBtn').textContent==='Mark location' ? 'Tap Mark location when you are ready.' : ''; return; }
   const s=Math.round((Date.now()-here.time)/1000);
   el.textContent='Last fix '+(s<60 ? s+' sec' : Math.round(s/60)+' min')+' ago';
 }
@@ -523,7 +542,6 @@ document.getElementById('startDive').addEventListener('click', askCompass);
 let countdown=null, markWatch=null, msgTimeout=null;
 function showMsg(on){
   document.getElementById('timerMsg').style.display=on?'block':'none';
-  document.getElementById('readings').style.display=on?'none':'block';
 }
 function endMark(){
   clearInterval(countdown); countdown=null;
@@ -573,19 +591,20 @@ document.getElementById('markBtn').onclick=()=>{
   clearTimeout(msgTimeout); showMsg(true);
   document.getElementById('markBtn').textContent='Hold 3 sec: Stop GPS';
   const box=document.getElementById('timerMsg');
-  const total=timerMin*60; const startT=Date.now();
+  const total=timerMin*60; let startT=null; // countdown starts at the first GPS signal
   let bestSoFar=null;
   logIdx=null;
-  box.innerHTML='Send up the DSMB. Time left <b id="tl">'+fmtClock(total)+'</b><br><small>Collecting the best GPS fix...</small>';
+  box.innerHTML='Send up the DSMB. Timer starts at first GPS signal.<br><b id="tl">'+fmtClock(total)+'</b>';
   // watch GPS for the whole timer, keep the most accurate reading
   const wid = markWatch = navigator.geolocation.watchPosition(
     p=>{ const r={lat:p.coords.latitude,lon:p.coords.longitude,acc:p.coords.accuracy,time:Date.now()};
+         if(startT===null) startT=Date.now();
          if(!bestSoFar) remember(here);
          if(!bestSoFar || r.acc<bestSoFar.acc){ bestSoFar=r; here=r; logMark(r); localStorage.setItem('here',JSON.stringify(r)); loadDeclination(r); refreshDive(); drawPins(); } },
     e=>{ if(e.code===1) alert('Location is blocked. Check Settings, Privacy and Security, Location Services, Safari Websites.'); },
     {enableHighAccuracy:true,timeout:30000,maximumAge:0});
   countdown=setInterval(()=>{
-    const left=Math.max(0,total-Math.round((Date.now()-startT)/1000));
+    const left = startT===null ? total : Math.max(0,total-Math.round((Date.now()-startT)/1000));
     const el=document.getElementById('tl'); if(el) el.textContent=fmtClock(left);
     if(left<=0){
       clearInterval(countdown); countdown=null; navigator.geolocation.clearWatch(wid);
@@ -611,7 +630,7 @@ function setLocked(on){
   locked=on;
   document.getElementById('lockShield').style.display=on?'block':'none';
   document.getElementById('dive').classList.toggle('locked',on);
-  document.getElementById('lockBtn').textContent=on?'Hold: Unlock':'Hold: Lock';
+  document.getElementById('lockBtn').textContent=on?'Hold: Unlock Screen':'Hold: Lock Screen';
 }
 const lockBtn=document.getElementById('lockBtn');
 lockBtn.addEventListener('pointerdown', ()=>{
