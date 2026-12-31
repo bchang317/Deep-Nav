@@ -29,6 +29,11 @@
 
   /* Title page */
   #title { background:#000 url('warp.JPG') center/cover no-repeat; align-items:center; justify-content:center; text-align:center; padding:24px; box-sizing:border-box; }
+  #title > * { position:relative; top:52px; }
+  #title > canvas#warpFx { position:absolute; top:0; left:0; width:100%; height:100%; pointer-events:none; }
+  #scoutNote { display:none; position:absolute; left:6px; right:6px; top:6px; z-index:1000; pointer-events:none; background:#0b1e2d; border:2px solid #ffd60a; border-radius:8px; padding:5px 6px; font-size:13px; line-height:1.3; color:#fff; }
+  #scoutNote b { display:block; color:#ffd60a; font-size:15px; }
+  #timerSel, #scoutSel { font-size:18px; padding:10px; border-radius:8px; }
   #title h1 { font-size:54px; letter-spacing:3px; margin:0 0 28px; text-shadow:0 0 20px #4aa3ff, 0 0 40px #0a84ff; }
   #title button { width:70%; max-width:300px; margin-bottom:12px; }
   #title .note { background:rgba(6,32,46,.8); border-radius:10px; padding:10px 12px; font-size:15px; line-height:1.35; margin-top:10px; max-width:320px; }
@@ -84,6 +89,7 @@
 
 <!-- PAGE 1: TITLE -->
 <div id="title" class="page active">
+  <canvas id="warpFx"></canvas>
   <h1>WARP DIVE</h1>
   <button id="startBtn">Start</button>
   <button id="instBtn" class="grey">Instructions</button>
@@ -102,6 +108,7 @@
       <li><b>Equipment:</b> smartphone, DSMB, and Dive Volk case (or equivalent).</li>
       <li>This app uses GPS data from your phone and runs in your default web browser. Please make sure Location Services is on in your phone's settings, including for your browser.</li>
       <li><b>Accuracy:</b> All positions are estimates. GPS has some error, and current or a long line can carry your DSMB away from your actual underwater position. The fix accuracy reading covers only GPS error, not DSMB drift.</li>
+      <li><b>Scouting mode:</b> if you are farther from both your entry and target than the scouting distance in Settings, the Dive page shows only the dive site. <b>Turn scouting mode off for boat or drift dives.</b></li>
       <li><b>Remember:</b> open this app while you have signal so the depth map loads.</li>
     </ul>
     <div class="inst" style="line-height:1.45">
@@ -168,15 +175,16 @@
   <div class="pad scroll">
     <h2>Settings</h2>
     <div class="label">Timer length</div>
-    <div class="row" id="timerChoices">
-      <button data-min="2">2 min</button>
-      <button data-min="3">3 min</button>
-      <button data-min="4">4 min</button>
-      <button data-min="5">5 min</button>
-    </div>
+    <div class="row"><select id="timerSel"><option value="1">1 min</option><option value="2">2 min</option><option value="3">3 min</option><option value="4">4 min</option><option value="5">5 min</option></select></div>
     <small>Default is 2 minutes. Your choice is remembered.</small>
     <div class="label" style="margin-top:14px">Magnetic declination override (degrees, east is positive, west is negative)</div>
     <div class="row"><input id="declIn" placeholder="Leave blank for automatic"><button id="declSave">Save</button></div>
+    <div class="label" style="margin-top:14px">Scouting mode</div>
+    <div class="row" id="scoutChoices"><button data-v="on">On</button><button data-v="off">Off</button></div>
+    <div class="row"><select id="scoutSel"><option value="500">0.5 km (0.3 mi)</option><option value="1000">1 km (0.6 mi)</option><option value="2000">2 km (1.2 mi)</option><option value="5000">5 km (3.1 mi)</option></select></div>
+    <p style="margin:0;font-size:14px;line-height:1.4">Distance from your entry or target. Beyond it, your GPS location is hidden. <b style="color:#ffd60a">Turn scouting mode off for boat or drift dives.</b></p>
+    <div class="label" style="margin-top:14px">Dive page map</div>
+    <div class="row" id="miniChoices"><button data-v="chart">Depth chart</button><button data-v="relief">Relief</button><button data-v="street">Street map</button></div>
     <div class="row" style="margin-top:14px"><button class="grey" data-go="setup">Back to Dive Setup</button></div>
   </div>
 </div>
@@ -203,7 +211,7 @@
     <div class="row">
       <button id="markBtn" style="font-size:22px;padding:16px 8px">Mark location</button>
     </div>
-    <div id="miniMap"></div>
+    <div id="miniMap"><div id="scoutNote"><b>Scouting mode</b>You're away from this dive site, so your current GPS location isn't shown.</div></div>
     <div class="row">
       <button class="grey" id="holdBack" style="font-size:16px">Hold: Back to Setup</button>
       <button class="grey" id="lockBtn" style="font-size:16px;position:relative;z-index:1600;touch-action:none">Hold: Lock Screen</button>
@@ -249,6 +257,7 @@ function go(id){
   document.querySelectorAll('.page').forEach(p=>p.classList.remove('active'));
   document.getElementById(id).classList.add('active');
   setLocked(false);
+  if(id==='title' && window.startWarp) setTimeout(window.startWarp,0);
   if(id==='log'){ renderLog(); }
   if(id==='setup'){ setTimeout(()=>{ map.invalidateSize(); if(!map._fitted) fitAll(); },50); }
   if(id==='dive'){ setTimeout(()=>{ mini.invalidateSize(); refreshDive(); },50); }
@@ -269,13 +278,21 @@ let timerMin = parseInt(localStorage.getItem('timerMin') || '2', 10);
 let target = 'dest';
 
 // ---------- Timer setting ----------
-function drawTimerChoices(){
-  document.querySelectorAll('#timerChoices button').forEach(b=>{
-    b.classList.toggle('sel', parseInt(b.dataset.min,10)===timerMin);
-    b.onclick=()=>{ timerMin=parseInt(b.dataset.min,10); localStorage.setItem('timerMin',timerMin); drawTimerChoices(); };
-  });
+const timerSel=document.getElementById('timerSel');
+timerSel.value=String(timerMin);
+timerSel.onchange=()=>{ timerMin=parseInt(timerSel.value,10); localStorage.setItem('timerMin',timerMin); };
+
+// ---------- Scouting mode: more than 1 km from the entry and target ----------
+let scoutOn = localStorage.getItem('scout')!=='off';
+const scoutSel=document.getElementById('scoutSel');
+scoutSel.value=localStorage.getItem('scoutM')||'1000';
+if(!scoutSel.value) scoutSel.value='1000';
+scoutSel.onchange=()=>localStorage.setItem('scoutM',scoutSel.value);
+function scoutLimit(){ return Number(scoutSel.value); }
+function scouting(){
+  const pts=[entry,dest].filter(Boolean);
+  return !!(scoutOn && here && pts.length && pts.every(p=>distance(here,p)>scoutLimit()));
 }
-drawTimerChoices();
 
 // ---------- Map (NOAA NCEI bathymetry) ----------
 const map = L.map('map',{zoomControl:true}).setView([47.68, -122.22], 11);
@@ -320,7 +337,22 @@ L.control.layers({'Relief':relief,'Depth chart':chart,'Street map':street}, null
 
 // Small map on the Dive page
 const mini = L.map('miniMap',{zoomControl:false,dragging:false,touchZoom:false,doubleClickZoom:false,scrollWheelZoom:false,boxZoom:false,keyboard:false}).setView([47.68,-122.22],11);
-new NoaaChart({attribution:'Chart: NOAA', maxZoom:16}).addTo(mini);
+// Dive page map type, chosen in Settings
+const miniLayers={
+  chart: new NoaaChart({attribution:'Chart: NOAA', maxNativeZoom:16, maxZoom:19}),
+  relief: L.layerGroup([new bathy({attribution:'Bathymetry: NOAA NCEI', maxNativeZoom:16, maxZoom:19}), blueTopo('bluetopo:bathymetry',1), blueTopo('bluetopo:hillshade',0.5)]),
+  street: L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {attribution:'© OpenStreetMap contributors', maxZoom:19})
+};
+let miniKind=localStorage.getItem('miniKind');
+if(!miniLayers[miniKind]) miniKind='chart';
+miniLayers[miniKind].addTo(mini);
+function drawChoices(){
+  document.querySelectorAll('#scoutChoices button').forEach(b=>b.classList.toggle('sel',(b.dataset.v==='on')===scoutOn));
+  document.querySelectorAll('#miniChoices button').forEach(b=>b.classList.toggle('sel',b.dataset.v===miniKind));
+}
+document.querySelectorAll('#scoutChoices button').forEach(b=>b.onclick=()=>{ scoutOn=b.dataset.v==='on'; localStorage.setItem('scout',b.dataset.v); drawChoices(); });
+document.querySelectorAll('#miniChoices button').forEach(b=>b.onclick=()=>{ mini.removeLayer(miniLayers[miniKind]); miniKind=b.dataset.v; miniLayers[miniKind].addTo(mini); localStorage.setItem('miniKind',miniKind); drawChoices(); });
+drawChoices();
 const miniMarks = L.layerGroup().addTo(mini);
 let marks = JSON.parse(localStorage.getItem('marks') || '[]');
 function remember(p){ if(p){ marks.push(p); localStorage.setItem('marks',JSON.stringify(marks)); } }
@@ -332,20 +364,25 @@ function drawMini(){
   if(!document.getElementById('miniMap').offsetParent) return;
   miniMarks.clearLayers();
   const t = target==='dest' ? dest : entry;
-  if(here && t){
-    L.polyline([[here.lat,here.lon],[t.lat,t.lon]],{color:'#ff2020',weight:4}).addTo(miniMarks);
-    const b=bearing(here,t);
+  const sc=scouting();
+  document.getElementById('scoutNote').style.display=sc?'block':'none';
+  const from=sc?entry:here, to=sc?dest:t;
+  const shown=sc ? marks.filter(p=>[entry,dest].some(q=>q && distance(p,q)<=scoutLimit())) : marks;
+  if(from && to){
+    L.polyline([[from.lat,from.lon],[to.lat,to.lon]],{color:'#222',weight:7}).addTo(miniMarks);
+    L.polyline([[from.lat,from.lon],[to.lat,to.lon]],{color:'#ffc400',weight:4}).addTo(miniMarks);
+    const b=bearing(from,to);
     [0.35,0.65].forEach(f=>{
-      L.marker([here.lat+(t.lat-here.lat)*f, here.lon+(t.lon-here.lon)*f],{icon:L.divIcon({className:'arrowIcon',iconSize:[20,20],
-        html:'<svg width="20" height="20" style="transform:rotate('+b+'deg)"><path d="M10 1 L18 18 L10 13 L2 18 Z" fill="#ff2020" stroke="#fff"/></svg>'})}).addTo(miniMarks);
+      L.marker([from.lat+(to.lat-from.lat)*f, from.lon+(to.lon-from.lon)*f],{icon:L.divIcon({className:'arrowIcon',iconSize:[20,20],
+        html:'<svg width="20" height="20" style="transform:rotate('+b+'deg)"><path d="M10 1 L18 18 L10 13 L2 18 Z" fill="#ffc400" stroke="#222"/></svg>'})}).addTo(miniMarks);
     });
   }
-  marks.forEach(p=>dot(p,'#ff9500','',miniMarks));
+  shown.forEach(p=>dot(p,'#ff9500','',miniMarks));
   if(entry) dot(entry,'#30a46c','Entry',miniMarks);
   if(dest) dot(dest,'#e5383b','Target',miniMarks);
-  if(here) dot(here,'#0a84ff','Latest',miniMarks);
-  const pts=[entry,dest,here].concat(marks).filter(Boolean).map(p=>[p.lat,p.lon]);
-  if(pts.length) mini.fitBounds(pts,{padding:[30,30],maxZoom:16});
+  if(here && !sc) dot(here,'#0a84ff','Latest',miniMarks);
+  const pts=[entry,dest,sc?null:here].concat(shown).filter(Boolean).map(p=>[p.lat,p.lon]);
+  if(pts.length) mini.fitBounds(pts,{paddingTopLeft:[30,sc?90:30],paddingBottomRight:[30,30],maxZoom:16});
 }
 
 const mk = {};
@@ -499,7 +536,13 @@ function refreshDive(){
     bb.textContent='--'; bd.textContent='Need a target and a fix';
     document.getElementById('trueB').textContent=''; document.getElementById('accStat').textContent=''; tickAge(); return;
   }
-  const d=distance(here,t), b=bearing(here,t), m=magOf(b);
+  const sc=scouting();
+  const from=sc?entry:here, to=sc?dest:t;
+  if(!from || !to){
+    bb.textContent='--'; bd.textContent='Set both an entry and a target';
+    document.getElementById('trueB').textContent=''; tickAge(); return;
+  }
+  const d=distance(from,to), b=bearing(from,to), m=magOf(b);
   if(m===null){
     bb.innerHTML=Math.round(b)+'\u00b0 <small>TRUE '+compass(b)+'</small>';
     document.getElementById('trueB').textContent='Magnetic not available yet. Open with signal once to load it.';
@@ -507,7 +550,7 @@ function refreshDive(){
     bb.innerHTML=Math.round(m)+'\u00b0 <small>M '+compass(m)+'</small>';
     document.getElementById('trueB').textContent='';
   }
-  bd.textContent=Math.round(d)+' m  /  '+Math.round(d*3.281)+' ft to '+label;
+  bd.textContent=Math.round(d)+' m  /  '+Math.round(d*3.281)+' ft'+(sc ? ', entry to target' : ' to '+label);
   const acc=here.acc;
   document.getElementById('accStat').textContent='Fix accuracy: about '+Math.round(acc)+' m'+(acc>25?'  (poor, consider marking again)':'');
   tickAge();
@@ -526,7 +569,8 @@ function updateArrow(){
   const path=document.getElementById('arrowPath');
   const t = target==='dest' ? dest : entry;
   path.setAttribute('fill', target==='dest' ? '#e5383b' : '#30a46c');
-  const m = (here && t) ? magOf(bearing(here,t)) : null;
+  const from = scouting() ? entry : here, to = scouting() ? dest : t;
+  const m = (from && to) ? magOf(bearing(from,to)) : null;
   const ready = m!==null && heading!==null;
   path.setAttribute('opacity', ready ? '1' : '0.25');
   if(ready) path.setAttribute('transform','rotate('+((m-heading+360)%360)+' 50 50)');
@@ -739,6 +783,34 @@ document.getElementById('importFile').onchange=async e=>{
 };
 
 if(here) loadDeclination(here);
+
+// ---------- Title screen: slow warp streaks (warp.JPG stays if Reduce Motion is on) ----------
+(function(){
+  const cv=document.getElementById('warpFx'), page=document.getElementById('title');
+  const still=window.matchMedia('(prefers-reduced-motion: reduce)');
+  const colors=['#ebf8ff','#82dcff','#4696ff','#286ee6'];
+  const stars=Array.from({length:900},()=>({a:Math.random()*Math.PI*2, o:Math.random(), c:colors[Math.random()*4|0], w:[0.5,1,1,1.5][Math.random()*4|0], s:Math.random()<0.5?1:2}));
+  let running=false;
+  function frame(now){
+    if(!page.classList.contains('active') || still.matches){ running=false; cv.style.display=still.matches?'none':'block'; return; }
+    const W=page.clientWidth, H=page.clientHeight, k=Math.min(2,window.devicePixelRatio||1);
+    if(cv.width!==Math.round(W*k) || cv.height!==Math.round(H*k)){ cv.width=Math.round(W*k); cv.height=Math.round(H*k); }
+    const g=cv.getContext('2d');
+    g.setTransform(k,0,0,k,0,0);
+    g.globalAlpha=1; g.fillStyle='#060e2c'; g.fillRect(0,0,W,H);
+    const h=page.querySelector('h1'), box=h.getBoundingClientRect(), top=page.getBoundingClientRect().top;
+    const cx=W/2, cy=box.top-top+box.height/2+12, R=Math.hypot(W,H)*0.75, t=now/16000;
+    for(const s of stars){
+      const p=(s.o+s.s*t)%1, r1=9+R*Math.pow(p,2.2), r0=Math.max(7,r1-(3+130*Math.pow(p,1.6)));
+      const x=Math.cos(s.a), y=Math.sin(s.a);
+      g.globalAlpha=Math.min(1,p*3); g.strokeStyle=s.c; g.lineWidth=s.w;
+      g.beginPath(); g.moveTo(cx+r0*x,cy+r0*y); g.lineTo(cx+r1*x,cy+r1*y); g.stroke();
+    }
+    requestAnimationFrame(frame);
+  }
+  window.startWarp=function(){ if(!running){ running=true; requestAnimationFrame(frame); } };
+  window.startWarp();
+})();
 </script>
 </body>
 </html>
