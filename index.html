@@ -167,7 +167,7 @@
 <div id="settings" class="page">
   <div class="pad scroll">
     <h2>Settings</h2>
-    <div class="label">Timer length (how long the phone stays up on the DSMB)</div>
+    <div class="label">Timer length</div>
     <div class="row" id="timerChoices">
       <button data-min="2">2 min</button>
       <button data-min="3">3 min</button>
@@ -213,7 +213,7 @@
 </div>
 
 <div id="lockShield" style="display:none;position:fixed;inset:0;z-index:1500;touch-action:none"></div>
-<div id="holdPop">Keep holding<b id="holdNum">3</b></div>
+<div id="holdPop">Keep holding<span id="holdWhat" style="display:block;color:#ffd60a;font-weight:700"></span><b id="holdNum">3</b></div>
 
 <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
 <script>
@@ -294,7 +294,12 @@ const bathy = L.GridLayer.extend({
     return tile;
   }
 });
-const relief = new bathy({attribution:'Bathymetry: NOAA NCEI', maxZoom:16}).addTo(map);
+const reliefBase = new bathy({attribution:'Bathymetry: NOAA NCEI', maxNativeZoom:16, maxZoom:19});
+// NOAA BlueTopo drawn on top. Where it has no data, the base relief shows through.
+function blueTopo(layer, opacity){
+  return L.tileLayer.wms('https://nowcoast.noaa.gov/geoserver/ows?', {layers:layer, format:'image/png', transparent:true, opacity:opacity, maxZoom:19, attribution:'BlueTopo: NOAA'});
+}
+const relief = L.layerGroup([reliefBase, blueTopo('bluetopo:bathymetry',1), blueTopo('bluetopo:hillshade',0.5)]).addTo(map);
 // NOAA Chart Display Service (chart with depth numbers)
 const NoaaChart = L.GridLayer.extend({
   createTile: function(coords, done){
@@ -309,7 +314,7 @@ const NoaaChart = L.GridLayer.extend({
     return tile;
   }
 });
-const chart = new NoaaChart({attribution:'Chart: NOAA', maxZoom:16});
+const chart = new NoaaChart({attribution:'Chart: NOAA', maxNativeZoom:16, maxZoom:19});
 const street = L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {attribution:'© OpenStreetMap contributors', maxZoom:19});
 L.control.layers({'Relief':relief,'Depth chart':chart,'Street map':street}, null, {collapsed:false}).addTo(map);
 
@@ -378,8 +383,8 @@ document.getElementById('entryHere').onclick=()=>{
   info('Getting your GPS position...');
   getBestFix(8000, p=>{ setEntry(p); here=p; localStorage.setItem('here',JSON.stringify(p)); map.setView([p.lat,p.lon],15); info('Entry set from GPS: '+fmt(p)+' (accuracy about '+Math.round(p.acc)+' m)'); });
 };
-if(entry){ document.getElementById('eLat').value=entry.lat; document.getElementById('eLon').value=entry.lon; }
-if(dest){ document.getElementById('dLat').value=dest.lat; document.getElementById('dLon').value=dest.lon; }
+if(entry){ document.getElementById('eLat').value=entry.lat.toFixed(6); document.getElementById('eLon').value=entry.lon.toFixed(6); }
+if(dest){ document.getElementById('dLat').value=dest.lat.toFixed(6); document.getElementById('dLon').value=dest.lon.toFixed(6); }
 drawPins();
 
 // ---------- Dive sites (from seattle-dive-sites.csv) ----------
@@ -549,6 +554,11 @@ function endMark(){
   document.getElementById('markBtn').textContent='Mark location';
   showMsg(false); refreshDive();
 }
+// Name the button being held in the countdown pop-up
+document.addEventListener('pointerdown', e=>{
+  const b=e.target.closest('#holdBack,#lockBtn,#markBtn');
+  if(b) document.getElementById('holdWhat').textContent = b.id==='holdBack' ? 'Back to Setup' : b.id==='markBtn' ? 'Stop GPS' : (locked ? 'Unlock Screen' : 'Lock Screen');
+}, true);
 // Hold 3 seconds to go back to setup
 let holdTimer=null;
 const holdBtn=document.getElementById('holdBack');
