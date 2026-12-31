@@ -117,6 +117,11 @@
   <div id="setupPanel">
     <div id="pickInfo">Move the map so the cross is on the spot, then tap a Set button.</div>
     <div class="row">
+      <select id="siteSel" style="flex:3;font-size:16px;padding:8px;border-radius:8px;min-width:0"><option value="">Dive sites...</option></select>
+      <button id="siteEntry" class="alt" style="padding:8px 4px;font-size:15px">Entry</button>
+      <button id="siteDest" class="red" style="padding:8px 4px;font-size:15px">Target</button>
+    </div>
+    <div class="row">
       <button id="entryHere" class="alt">Entry: use my GPS</button>
       <button id="entryCross" class="alt">Set entry at cross</button>
     </div>
@@ -345,6 +350,34 @@ document.getElementById('entryHere').onclick=()=>{
 if(entry){ document.getElementById('eLat').value=entry.lat; document.getElementById('eLon').value=entry.lon; }
 if(dest){ document.getElementById('dLat').value=dest.lat; document.getElementById('dLon').value=dest.lon; }
 drawPins();
+
+// ---------- Dive sites (from seattle-dive-sites.csv) ----------
+// [name, area, latitude, longitude, note about the coordinate]
+const SITES=[
+['Seacrest Cove 2 (Alki Cove 2)','Seattle',47.58943,-122.38061,'Shore entry/parking approx'],
+['Seacrest Cove 1 / Cove 3','Seattle',47.58943,-122.38061,'Same Seacrest Park access approx'],
+['Alki Junkyard','Seattle',47.58021,-122.40849,'Alki Beach Park approx'],
+['Edmonds Underwater Park','Edmonds',47.81342,-122.38171,'Park entry approx'],
+['Mukilteo T-Dock / Lighthouse Park','Mukilteo',47.94578,-122.30772,'Park approx'],
+['Three Tree Point','Burien',47.4518,-122.37892,'Shore access'],
+['Redondo Beach','Des Moines',47.34575,-122.32803,'Beach approx'],
+['Saltwater State Park','Des Moines',47.37551,-122.32371,'Park approx'],
+['Les Davis Marine Park','Tacoma',47.28355,-122.48126,'Park approx'],
+['Titlow Beach','Tacoma',47.24723,-122.55118,'Park approx'],
+['Day Island Wall','University Place',47.24235,-122.55831,'Approx shore access'],
+['Keystone Jetty','Whidbey Island',48.1585,-122.6715,'Jetty approx'],
+['Alki Fishing Reef','Seattle',47.563750,-122.406833,'Provided by Brian'],
+['I-90 Bridge','Seattle',47.59016,-122.28992,'South Day Street Park access approx'],
+['O. O. Denny Park','Kirkland',47.71066,-122.25151,'Park access approx'],
+['PB4Y Bomber','Lake Washington',47.6790001,-122.2495833,'Wreck, provided by Brian'],
+['Chinook Beach Park','Seattle',47.520345,-122.259549,'Park access approx']
+];
+const siteSel=document.getElementById('siteSel');
+SITES.forEach((s,i)=>{ const o=document.createElement('option'); o.value=i; o.textContent=s[0]+' ('+s[1]+')'; siteSel.appendChild(o); });
+function pickedSite(){ if(siteSel.value===''){ alert('Choose a dive site first.'); return null; } const s=SITES[siteSel.value]; return {lat:s[2],lon:s[3],note:s[4]}; }
+siteSel.onchange=()=>{ const p=pickedSite(); if(p){ map.setView([p.lat,p.lon],15); info(p.note+'. Tap Entry or Target to use it.'); } };
+document.getElementById('siteEntry').onclick=()=>{ const p=pickedSite(); if(p){ setEntry(p); map.setView([p.lat,p.lon],15); } };
+document.getElementById('siteDest').onclick=()=>{ const p=pickedSite(); if(p){ setDest(p); map.setView([p.lat,p.lon],15); } };
 
 // ---------- GPS ----------
 function geoError(e){
