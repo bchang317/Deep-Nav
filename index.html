@@ -90,6 +90,22 @@
   #dive.locked button:not(#lockBtn) { opacity:.35; }
   #holdPop { display:none; position:fixed; left:50%; top:45%; transform:translate(-50%,-50%); z-index:2000; pointer-events:none; background:rgba(0,0,0,.9); border:3px solid #ffd60a; border-radius:18px; padding:20px 34px; text-align:center; font-size:20px; }
   #holdPop b { display:block; font-size:90px; }
+  #title > div#lockNote { position:absolute; left:0; right:0; margin:0 auto; width:calc(100% - 48px); box-sizing:border-box; z-index:2; background:#06202e !important; }
+  #routeChoices button:not(.sel), #routeRow button:not(.sel) { opacity:.4; }
+  #routeChoices [data-v=direct], #routeRow [data-v=direct] { background:#1c7ed6; }
+  #routeChoices [data-v=contour], #routeRow [data-v=contour] { background:#0c8599; }
+  #routeChoices [data-v=both] { background:#7048e8; }
+  #retSel { font-size:18px; padding:10px; border-radius:8px; }
+  #routeBox { display:none; background:#12394f; border-radius:10px; padding:6px 10px; margin-bottom:6px; font-size:13px; line-height:1.3; flex-shrink:0; }
+  #legBtn { display:none; background:#12394f; border:2px solid #ffc400; margin-bottom:6px; flex-shrink:0; }
+  #tDepth { min-width:0; font-size:16px; padding:8px; border-radius:8px; }
+  .acc { background:#12394f; border-radius:10px; margin-bottom:8px; line-height:1.45; }
+  .acc summary { padding:12px 14px; font-weight:700; list-style:none; display:flex; justify-content:space-between; cursor:pointer; }
+  .acc summary::-webkit-details-marker { display:none; }
+  .acc summary::after { content:'+'; color:#ffd60a; }
+  .acc[open] summary { color:#ffd60a; }
+  .acc[open] summary::after { content:'\2212'; }
+  .acc div { padding:0 14px 12px; }
 </style>
 </head>
 <body>
@@ -97,7 +113,7 @@
 <!-- PAGE 1: TITLE -->
 <div id="title" class="page active">
   <canvas id="warpFx"></canvas>
-  <div id="ver">v1.3</div>
+  <div id="ver">v1.4</div>
   <h1>WARP DIVE</h1>
   <button id="startBtn">Start</button>
   <button id="instBtn" class="grey">Instructions</button>
@@ -117,6 +133,7 @@
       <li>This app uses GPS data from your phone and runs in your default web browser. Please make sure Location Services is on in your phone's settings, including for your browser.</li>
       <li><b>Accuracy:</b> All positions are estimates. GPS has some error, and current or a long line can carry your DSMB away from your actual underwater position. The fix accuracy reading covers only GPS error, not DSMB drift.</li>
       <li><b>Scouting mode:</b> if you are farther from both your entry and target than the scouting distance in Settings, the Dive page shows only the dive site. <b>Turn scouting mode off for boat or drift dives.</b></li>
+      <li><b>Routes:</b> choose Direct, Contour or Both in Settings.<br><b>Direct:</b> a straight line to your target or entry.<br><b>Contour to target:</b> head up or down the slope until your gauge reads the target's depth, then go straight to it. Dive Setup fills in an estimated depth; correct it if you know better.<br><b>Contour to entry:</b> head up the slope until your gauge reads the set depth, then go straight to your entry. If you're already that shallow, go direct.<br>Set your entry and target while you have signal. The slope direction is estimated from widely spaced chart lines, and a straight leg can cross deeper water. <b style="color:#ffd60a">Trust your gauge, and follow your ascent plan and safety stop.</b></li>
       <li><b>Remember:</b> open this app while you have signal so the depth map loads.</li>
     </ul>
     <div class="inst" style="line-height:1.45">
@@ -171,6 +188,8 @@
       <input id="dLon" placeholder="Target longitude" inputmode="decimal">
       <button id="dSet" class="red" style="flex:0 0 60px;padding:10px">Set</button>
     </div>
+    <div class="row" style="align-items:center"><span style="font-size:14px">Target depth (ft)</span><input id="tDepth" inputmode="numeric" placeholder="ft"><small id="tDepthNote"></small></div>
+    <div id="ctStatus" style="display:none;font-size:12px;margin-bottom:6px"></div>
     <div class="row">
       <button class="grey" data-go="title">Home</button>
       <button id="startDive">Start Dive</button>
@@ -193,9 +212,12 @@
     <p style="margin:0;font-size:14px;line-height:1.4">Distance from your entry or target. Beyond it, your GPS location is hidden. <b style="color:#ffd60a">Turn scouting mode off for boat or drift dives.</b></p>
     <div class="label" style="margin-top:14px">Dive page map</div>
     <div class="row" id="miniChoices"><button data-v="chart">Depth chart</button><button data-v="relief">Relief</button><button data-v="street">Street map</button></div>
-    <div class="label" style="margin-top:14px">Test: depth contours at dive sites</div>
-    <div class="row"><button class="grey" id="ctBtn">Check all sites</button><button class="grey" id="ctCopy">Copy results</button></div>
-    <pre id="ctOut" style="white-space:pre-wrap;font-size:13px;margin:0">Needs cell or Wi-Fi signal.</pre>
+    <div class="label" style="margin-top:14px">Navigation route</div>
+    <div class="row" id="routeChoices"><button data-v="direct">Direct</button><button data-v="contour">Contour</button><button data-v="both">Both</button></div>
+    <p style="margin:0 0 8px;font-size:14px">Both puts a Direct / Contour switch on the Dive page.</p>
+    <div class="label">Contour depth for return to entry</div>
+    <div class="row"><select id="retSel"><option value="20">20 ft</option><option value="30">30 ft</option><option value="40">40 ft</option><option value="50">50 ft</option><option value="60">60 ft</option><option value="70">70 ft</option><option value="80">80 ft</option><option value="90">90 ft</option><option value="100">100 ft</option></select></div>
+    <p style="margin:0;font-size:14px;line-height:1.4"><b style="color:#ffd60a">Contour route:</b> first head straight up or down the slope until your gauge reads the set depth, then go straight to your destination. To the target, use its depth from Dive Setup. Back to entry, use the depth above. The slope direction is an estimate from widely spaced chart lines. <b style="color:#ffd60a">Trust your gauge and dive plan.</b></p>
     <div class="row" style="margin-top:14px"><button class="grey" data-go="setup">Back to Dive Setup</button></div>
   </div>
 </div>
@@ -219,6 +241,9 @@
       <button id="toDest" class="red sel">Target</button>
       <button id="toEntry" class="alt">Back to entry</button>
     </div>
+    <div class="row" id="routeRow" style="display:none"><button data-v="direct">Direct</button><button data-v="contour">Contour</button></div>
+    <div id="routeBox"></div>
+    <button id="legBtn"></button>
     <div class="row">
       <button id="markBtn" style="font-size:22px;padding:16px 8px">Mark location</button>
     </div>
@@ -280,7 +305,7 @@ document.getElementById('instBtn').onclick=()=>go('instructions');
 document.getElementById('settingsBtn').onclick=()=>go('settings');
 document.getElementById('startDive').onclick=()=>{ newDive(); go('dive'); };
 document.getElementById('logBtn').onclick=()=>go('log');
-document.getElementById('lockNoteBtn').onclick=()=>{ const n=document.getElementById('lockNote'); n.style.display = n.style.display==='none' ? 'block' : 'none'; };
+document.getElementById('lockNoteBtn').onclick=e=>{ const n=document.getElementById('lockNote'), b=e.currentTarget; n.style.top=(b.offsetTop+b.offsetHeight+6)+'px'; n.style.display = n.style.display==='none' ? 'block' : 'none'; };
 
 // ---------- Saved data ----------
 let entry = JSON.parse(localStorage.getItem('entry') || 'null');
@@ -301,30 +326,6 @@ scoutSel.value=localStorage.getItem('scoutM')||'1000';
 if(!scoutSel.value) scoutSel.value='1000';
 scoutSel.onchange=()=>localStorage.setItem('scoutM',scoutSel.value);
 function scoutLimit(){ return Number(scoutSel.value); }
-// ---------- Temporary test: NOAA ENC harbor depth contours near each site ----------
-const CT_URL='https://encdirect.noaa.gov/arcgis/rest/services/encdirect/enc_harbour/MapServer/104/query';
-async function ctSite(s){
-  const q=new URLSearchParams({where:'1=1',geometry:s[3]+','+s[2],geometryType:'esriGeometryPoint',inSR:'4326',spatialRel:'esriSpatialRelIntersects',distance:'1000',units:'esriSRUnit_Meter',outFields:'VALDCO',returnGeometry:'false',f:'json'});
-  const c=new AbortController(), t=setTimeout(()=>c.abort(),15000);
-  try{
-    const r=await fetch(CT_URL+'?'+q,{signal:c.signal});
-    const j=await r.json();
-    if(j.error||!j.features) return 'CHECK FAILED ('+((j.error&&j.error.message)||'no data')+')';
-    if(!j.features.length) return 'none found';
-    const ft=[...new Set(j.features.map(f=>f.attributes.VALDCO).filter(v=>v!=null).map(v=>Math.round(v*3.28084)))].sort((a,b)=>a-b);
-    return j.features.length+' lines, depths (ft): '+(ft.join(', ')||'not listed');
-  }catch(e){ return 'CHECK FAILED ('+e.name+')'; }
-  finally{ clearTimeout(t); }
-}
-document.getElementById('ctBtn').onclick=async function(){
-  const out=document.getElementById('ctOut'); this.disabled=true; out.textContent='Within 1 km of each site:';
-  for(const s of SITES) out.textContent+='\n'+s[0]+': '+await ctSite(s);
-  out.textContent+='\nDone.'; this.disabled=false;
-};
-document.getElementById('ctCopy').onclick=()=>{
-  const text=document.getElementById('ctOut').textContent;
-  (navigator.clipboard?navigator.clipboard.writeText(text):Promise.reject()).then(()=>alert('Copied.'),()=>alert('Could not copy. Take a screenshot instead.'));
-};
 function scouting(){
   const pts=[entry,dest].filter(Boolean);
   return !!(scoutOn && here && pts.length && pts.every(p=>distance(here,p)>scoutLimit()));
@@ -847,6 +848,228 @@ if(here) loadDeclination(here);
   }
   window.startWarp=function(){ if(!running){ running=true; requestAnimationFrame(frame); } };
   window.startWarp();
+})();
+
+// ---------- v1.4: routes, target depth, collapsible instructions ----------
+const store=(k,v)=>{ try{ localStorage.setItem(k,JSON.stringify(v)); }catch(e){} };
+const load=k=>{ try{ return JSON.parse(localStorage.getItem(k)); }catch(e){ return null; } };
+const $=id=>document.getElementById(id);
+let routeMode=load('routeMode')||'direct', retDepth=load('retDepth')||70;
+let diveRoute='direct', leg=1, turnPt=null, legFix=0;
+const usesContour=()=>routeMode!=='direct';
+const activeRoute=()=>routeMode==='both'?diveRoute:routeMode;
+const ll=p=>p.lat.toFixed(5)+','+p.lon.toFixed(5);
+const inLake=p=>p.lat>47.48&&p.lat<47.78&&p.lon>-122.30&&p.lon<-122.18;
+async function getJSON(url){
+  const c=new AbortController(), t=setTimeout(()=>c.abort(),15000);
+  try{ const j=await (await fetch(url,{signal:c.signal})).json(); if(j.error) throw 0; return j; }
+  finally{ clearTimeout(t); }
+}
+// Chart contour lines are saved ahead of time: there is no signal underwater
+let ct={entry:load('ct_entry'),dest:load('ct_dest')};
+async function saveLines(name,p){
+  if(!p) return;
+  if(ct[name]&&ct[name].key===ll(p)) return setupStatus();
+  const q=new URLSearchParams({where:'1=1',geometry:p.lon+','+p.lat,geometryType:'esriGeometryPoint',inSR:'4326',outSR:'4326',distance:'1200',units:'esriSRUnit_Meter',outFields:'VALDCO',returnGeometry:'true',geometryPrecision:'5',f:'json'});
+  try{
+    const j=await getJSON('https://encdirect.noaa.gov/arcgis/rest/services/encdirect/enc_harbour/MapServer/104/query?'+q);
+    const lines=[];
+    j.features.forEach(f=>{ const v=f.attributes.VALDCO; if(v==null||!f.geometry) return; f.geometry.paths.forEach(pts=>lines.push({v:Math.round(v*3.28084),pts})); });
+    ct[name]={key:ll(p),lines}; store('ct_'+name,ct[name]);
+  }catch(e){}
+  setupStatus(); refreshDive();
+}
+// Target depth from NOAA's depth model (estimate), with manual override
+let td=load('tdepth')||{};
+const targetDepth=()=>dest&&td.key===ll(dest)?(td.manual||td.auto||null):null;
+async function lookupDepth(){
+  if(!dest) return;
+  const p=dest, key=ll(p);
+  if(td.key!==key){ td={key}; store('tdepth',td); }
+  showDepth();
+  if(td.auto) return;
+  try{
+    const q=new URLSearchParams({geometry:JSON.stringify({x:p.lon,y:p.lat,spatialReference:{wkid:4326}}),geometryType:'esriGeometryPoint',returnCatalogItems:'true',returnGeometry:'false',f:'json'});
+    const j=await getJSON('https://gis.ngdc.noaa.gov/arcgis/rest/services/DEM_mosaics/DEM_all/ImageServer/identify?'+q);
+    const z=parseFloat(j.value), item=j.catalogItems&&j.catalogItems.features[0];
+    const datum=String(item&&item.attributes.VerticalDatum||'').toUpperCase();
+    const navd=datum.includes('88');
+    let m=NaN;
+    if(inLake(p)){ if(navd) m=5.4-z; }            // lake surface, about 5.4 m NAVD88
+    else if(navd) m=1.3-z;                          // about mid tide
+    else if(datum.includes('MHW')||datum.includes('HIGH')) m=-z-1.4;
+    else m=-z;
+    if(td.key===key&&m>0){ td.auto=Math.round(m*3.28084); store('tdepth',td); }
+  }catch(e){}
+  showDepth(true); refreshDive();
+}
+function showDepth(done){
+  const i=$('tDepth'), n=$('tDepthNote');
+  const have=dest&&td.key===ll(dest);
+  i.value=have?(td.manual||td.auto||''):'';
+  n.textContent=!dest?'':td.manual?'Your number':td.auto?'Estimate. Check your gauge.':done?'Not found. Type it.':'Looking up...';
+}
+function setupStatus(){
+  const el=$('ctStatus');
+  const ok=(n,p)=>p&&ct[n]&&ct[n].key===ll(p)&&ct[n].lines.length;
+  el.style.display=usesContour()?'block':'none';
+  el.textContent='Contour lines saved: entry '+(ok('entry',entry)?'yes':'NO')+', target '+(ok('dest',dest)?'yes':'NO')+(ok('entry',entry)&&ok('dest',dest)?'':' (need signal)');
+}
+function prefetch(){ lookupDepth(); if(usesContour()){ saveLines('entry',entry); saveLines('dest',dest); } setupStatus(); }
+$('tDepth').onchange=()=>{ if(!dest) return; const v=parseInt($('tDepth').value,10); td.key=ll(dest); td.manual=v>0?v:null; store('tdepth',td); showDepth(true); leg=1; };
+
+// Slope direction and turn point from the saved lines. Local x = east, y = north, metres.
+function segments(P){
+  const kx=111320*Math.cos(toRad(P.lat)), out=[];
+  ['entry','dest'].forEach(n=>(ct[n]?ct[n].lines:[]).forEach((l,id)=>{
+    const xy=l.pts.map(c=>[(c[0]-P.lon)*kx,(c[1]-P.lat)*111320]);
+    for(let i=1;i<xy.length;i++) out.push({v:l.v,line:n+id,a:xy[i-1],b:xy[i]});
+  }));
+  return out;
+}
+function nearestOnSeg(s){
+  const dx=s.b[0]-s.a[0], dy=s.b[1]-s.a[1], len=dx*dx+dy*dy;
+  const t=len?Math.max(0,Math.min(1,-(s.a[0]*dx+s.a[1]*dy)/len)):0;
+  const pt=[s.a[0]+t*dx,s.a[1]+t*dy];
+  return {pt,d:Math.hypot(pt[0],pt[1]),seg:s};
+}
+function slopeAt(P){
+  const segs=segments(P), best={};
+  segs.forEach(s=>{ const n=nearestOnSeg(s); if(!best[s.v]||n.d<best[s.v].d) best[s.v]=n; });
+  const lv=Object.values(best).sort((a,b)=>a.d-b.d);
+  if(lv.length<2||lv[0].d>400) return null;
+  const [A,B]=lv;
+  let tx=0,ty=0, ref=null;
+  segs.filter(s=>s.line===A.seg.line&&Math.hypot((s.a[0]+s.b[0])/2-A.pt[0],(s.a[1]+s.b[1])/2-A.pt[1])<60).concat(A.seg).forEach(s=>{
+    let dx=s.b[0]-s.a[0], dy=s.b[1]-s.a[1];
+    if(ref&&dx*ref[0]+dy*ref[1]<0){ dx=-dx; dy=-dy; }
+    ref=ref||[dx,dy]; tx+=dx; ty+=dy;
+  });
+  const len=Math.hypot(tx,ty); if(!len) return null;
+  let nx=-ty/len, ny=tx/len;
+  const deep=A.seg.v>B.seg.v?A:B, shallow=deep===A?B:A;
+  if(nx*(deep.pt[0]-shallow.pt[0])+ny*(deep.pt[1]-shallow.pt[1])<0){ nx=-nx; ny=-ny; }
+  return {nx,ny,segs};
+}
+// Signed distance along the downslope direction to the wanted depth, or null
+function turnDistance(s,depth){
+  const hits=[];
+  s.segs.forEach(g=>{
+    const ex=g.b[0]-g.a[0], ey=g.b[1]-g.a[1], den=s.nx*ey-s.ny*ex;
+    if(!den) return;
+    const t=(g.a[0]*ey-g.a[1]*ex)/den, u=(g.a[0]*s.ny-g.a[1]*s.nx)/den;
+    if(u>=0&&u<=1&&Math.abs(t)<800) hits.push({t,v:g.v});
+  });
+  hits.sort((a,b)=>a.t-b.t);
+  let found=null;
+  for(let i=1;i<hits.length;i++){
+    const a=hits[i-1], b=hits[i];
+    if(a.v!==b.v&&(depth-a.v)*(depth-b.v)<=0){
+      const t=a.t+(b.t-a.t)*(depth-a.v)/(b.v-a.v);
+      if(found===null||Math.abs(t)<Math.abs(found)) found=t;
+    }
+  }
+  return found;
+}
+const along=(P,nx,ny,t)=>({lat:P.lat+ny*t/111320, lon:P.lon+nx*t/(111320*Math.cos(toRad(P.lat)))});
+function contourPlan(){
+  const to=target==='dest'?dest:entry, S=here;
+  if(activeRoute()!=='contour'||!S||!to||!entry||scouting()) return null;
+  const depth=target==='dest'?targetDepth():retDepth;
+  if(leg===2){
+    const T=(here.time!==legFix||!turnPt)?here:turnPt;
+    return {leg:2,from:T,to,depth,note:T===turnPt?'From the estimated turn. Mark again to update.':'From your latest mark.'};
+  }
+  const direct=note=>({leg:0,from:S,to,depth,note});
+  if(!depth) return direct('No target depth. Set it on Dive Setup. Showing direct.');
+  const s=slopeAt(S);
+  if(!s) return direct('Slope unknown here. Showing direct.');
+  let t=turnDistance(s,depth), dir;
+  if(target==='entry'){
+    if(t!==null&&t>=0) return direct('Chart lines suggest you are already shallower than '+depth+' ft. Showing direct. Check your gauge.');
+    dir=-1;
+  } else if(t!==null) dir=t<0?-1:1;
+  else if(distance(S,entry)<50) dir=1;
+  else return direct('Cannot tell if you are above or below '+depth+' ft. Showing direct.');
+  const known=t!==null&&Math.abs(t)<=600;
+  const end=along(S,s.nx,s.ny,known?t:dir*60);
+  return {leg:1,from:S,to:end,dest:to,depth,known,word:dir<0?'up':'down'};
+}
+
+const drawDirect=drawMini, refreshDirect=refreshDive, arrowDirect=updateArrow;
+const line=(a,b,dash)=>{
+  L.polyline([[a.lat,a.lon],[b.lat,b.lon]],{color:'#222',weight:7,dashArray:dash}).addTo(miniMarks);
+  L.polyline([[a.lat,a.lon],[b.lat,b.lon]],{color:'#ffc400',weight:4,dashArray:dash}).addTo(miniMarks);
+};
+drawMini=function(){
+  const c=contourPlan();
+  if(!c) return drawDirect();
+  if(!$('miniMap').offsetParent) return;
+  miniMarks.clearLayers(); $('scoutNote').style.display='none';
+  line(c.from,c.to,c.leg===1&&!c.known?'2 10':null);
+  if(c.leg===1&&c.known) line(c.to,c.dest,'2 10');
+  const b=bearing(c.from,c.to);
+  L.marker([(c.from.lat+c.to.lat)/2,(c.from.lon+c.to.lon)/2],{icon:L.divIcon({className:'arrowIcon',iconSize:[20,20],
+    html:'<svg width="20" height="20" style="transform:rotate('+b+'deg)"><path d="M10 1 L18 18 L10 13 L2 18 Z" fill="#ffc400" stroke="#222"/></svg>'})}).addTo(miniMarks);
+  if(c.leg===1&&c.known) dot(c.to,'#fff','Turn',miniMarks);
+  dot(entry,'#30a46c','Entry',miniMarks);
+  if(dest) dot(dest,'#e5383b','Target',miniMarks);
+  dot(here,'#0a84ff','Latest',miniMarks);
+  mini.fitBounds([entry,dest,here,c.to].filter(Boolean).map(p=>[p.lat,p.lon]),{padding:[30,30],maxZoom:16});
+};
+updateArrow=function(){
+  arrowDirect();
+  const c=contourPlan(); if(!c) return;
+  const m=magOf(bearing(c.from,c.to));
+  if(m!==null&&heading!==null) $('arrowPath').setAttribute('transform','rotate('+((m-heading+360)%360)+' 50 50)');
+};
+refreshDive=function(){
+  $('routeRow').style.display=routeMode==='both'?'flex':'none';
+  document.querySelectorAll('#routeRow button').forEach(b=>b.classList.toggle('sel',b.dataset.v===diveRoute));
+  refreshDirect();
+  const c=contourPlan(), box=$('routeBox'), btn=$('legBtn');
+  box.style.display=btn.style.display='none';
+  if(activeRoute()!=='contour') return;
+  box.style.display='block';
+  if(!c){ box.textContent=scouting()?'Scouting mode: contour route is off.':'Mark location to start the contour route.'; return; }
+  const b=bearing(c.from,c.to), m=magOf(b), d=distance(c.from,c.to);
+  $('bigBearing').innerHTML=Math.round(m===null?b:m)+'\u00b0 <small>'+(m===null?'TRUE ':'M ')+compass(m===null?b:m)+'</small>';
+  const where=target==='dest'?'target':'entry';
+  if(c.leg===1){
+    $('bigDist').textContent='Leg 1: '+c.word+' the slope to '+c.depth+' ft';
+    box.textContent=(c.known?'About '+Math.round(d)+' m. ':'Turn point unknown. ')+'Estimated direction. Turn when your gauge reads '+c.depth+' ft. Leg 2: direct to '+where+'.';
+    btn.textContent='At '+c.depth+' ft: start leg 2'; btn.style.display='block';
+  } else {
+    $('bigDist').textContent=(c.leg===2?'Leg 2: ':'')+Math.round(d)+' m  /  '+Math.round(d*3.281)+' ft to '+where;
+    box.textContent=c.note;
+  }
+};
+$('legBtn').onclick=()=>{ const c=contourPlan(); if(!c||c.leg!==1) return; turnPt=c.known?c.to:null; legFix=here.time; leg=2; refreshDive(); };
+const resetLeg=()=>{ leg=1; turnPt=null; };
+document.querySelectorAll('#routeRow button').forEach(b=>b.onclick=()=>{ diveRoute=b.dataset.v; resetLeg(); refreshDive(); });
+['toDest','toEntry','startDive'].forEach(id=>$(id).addEventListener('click',()=>{ resetLeg(); if($('dive').classList.contains('active')) refreshDive(); }));
+
+// Settings
+function drawRoute(){ document.querySelectorAll('#routeChoices button').forEach(b=>b.classList.toggle('sel',b.dataset.v===routeMode)); }
+document.querySelectorAll('#routeChoices button').forEach(b=>b.onclick=()=>{ routeMode=b.dataset.v; store('routeMode',routeMode); diveRoute='direct'; resetLeg(); drawRoute(); prefetch(); });
+$('retSel').value=String(retDepth);
+$('retSel').onchange=()=>{ retDepth=Number($('retSel').value); store('retDepth',retDepth); resetLeg(); };
+drawRoute();
+const entryWas=setEntry, destWas=setDest;
+setEntry=p=>{ entryWas(p); resetLeg(); prefetch(); };
+setDest=p=>{ destWas(p); resetLeg(); prefetch(); };
+if(dest){ $('dLat').value=dest.lat.toFixed(6); $('dLon').value=dest.lon.toFixed(6); }
+prefetch();
+
+// Instructions: each item collapses under its title
+(function(){
+  const root=$('instructions'), ul=root.querySelector('ul.inst'), steps=root.querySelector('div.inst');
+  const strip=h=>h.replace(/^\s*<b>[^<]*<\/b>\s*/,'');
+  const items=[...ul.children].map(li=>{ const b=li.firstElementChild; const t=b&&b.tagName==='B'&&li.innerHTML.trim().startsWith('<b>')?b.textContent.replace(/:$/,''):'GPS'; return [t,strip(li.innerHTML)]; });
+  const p=[...steps.children];
+  items.push(['1) Dive Setup',strip(p[0].innerHTML)],['2) Lock the app',p[1].innerHTML],['3) On the dive',strip(p[2].innerHTML)+(p[3]?'<br><br>'+p[3].innerHTML:'')]);
+  ul.insertAdjacentHTML('beforebegin',items.map(([t,h])=>'<details class="acc"><summary>'+t+'</summary><div>'+h+'</div></details>').join(''));
+  ul.remove(); steps.remove();
 })();
 </script>
 </body>
