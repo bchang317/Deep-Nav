@@ -41,7 +41,6 @@
   #miniChoices [data-v=chart] { background:#1c7ed6; }
   #miniChoices [data-v=relief] { background:#0c8599; }
   #miniChoices [data-v=street] { background:#7048e8; }
-  .feetNote { display:none; position:absolute; left:6px; bottom:6px; z-index:1000; pointer-events:none; background:rgba(255,255,255,.92); color:#111; border-radius:6px; padding:3px 8px; font-size:12px; }
   #title h1 { font-size:54px; letter-spacing:3px; margin:0 0 28px; text-shadow:0 0 20px #4aa3ff, 0 0 40px #0a84ff; }
   #title button { width:70%; max-width:300px; margin-bottom:12px; }
   #title .note { background:rgba(6,32,46,.8); border-radius:10px; padding:10px 12px; font-size:15px; line-height:1.35; margin-top:10px; max-width:320px; }
@@ -98,7 +97,7 @@
 <!-- PAGE 1: TITLE -->
 <div id="title" class="page active">
   <canvas id="warpFx"></canvas>
-  <div id="ver">v1.2</div>
+  <div id="ver">v1.3</div>
   <h1>WARP DIVE</h1>
   <button id="startBtn">Start</button>
   <button id="instBtn" class="grey">Instructions</button>
@@ -148,7 +147,7 @@
       <button class="grey" id="settingsBtn" style="padding:10px 6px">Settings</button>
     </div>
   </div>
-  <div id="mapWrap"><div id="map" style="flex:1"></div><div class="crosshair"></div><div class="feetNote" id="feetMain">Depth chart numbers are in feet.</div></div>
+  <div id="mapWrap"><div id="map" style="flex:1"></div><div class="crosshair"></div></div>
   <div id="setupPanel">
     <div id="pickInfo">Move the map so the cross is on the spot, then tap a Set button.</div>
     <div id="crossLine"></div>
@@ -194,6 +193,9 @@
     <p style="margin:0;font-size:14px;line-height:1.4">Distance from your entry or target. Beyond it, your GPS location is hidden. <b style="color:#ffd60a">Turn scouting mode off for boat or drift dives.</b></p>
     <div class="label" style="margin-top:14px">Dive page map</div>
     <div class="row" id="miniChoices"><button data-v="chart">Depth chart</button><button data-v="relief">Relief</button><button data-v="street">Street map</button></div>
+    <div class="label" style="margin-top:14px">Test: depth contours at dive sites</div>
+    <div class="row"><button class="grey" id="ctBtn">Check all sites</button><button class="grey" id="ctCopy">Copy results</button></div>
+    <pre id="ctOut" style="white-space:pre-wrap;font-size:13px;margin:0">Needs cell or Wi-Fi signal.</pre>
     <div class="row" style="margin-top:14px"><button class="grey" data-go="setup">Back to Dive Setup</button></div>
   </div>
 </div>
@@ -220,7 +222,7 @@
     <div class="row">
       <button id="markBtn" style="font-size:22px;padding:16px 8px">Mark location</button>
     </div>
-    <div id="miniMap"><div class="feetNote" id="feetMini">Depth chart numbers are in feet.</div><div id="scoutNote"><b>Scouting mode</b>You're away from this dive site, so your current GPS location isn't shown.</div></div>
+    <div id="miniMap"><div id="scoutNote"><b>Scouting mode</b>You're away from this dive site, so your current GPS location isn't shown.</div></div>
     <div class="row">
       <button class="grey" id="holdBack" style="font-size:16px">Hold: Dive Setup</button>
       <button class="grey" id="lockBtn" style="font-size:16px;position:relative;z-index:1600;touch-action:none">Hold: Lock Screen</button>
@@ -299,6 +301,30 @@ scoutSel.value=localStorage.getItem('scoutM')||'1000';
 if(!scoutSel.value) scoutSel.value='1000';
 scoutSel.onchange=()=>localStorage.setItem('scoutM',scoutSel.value);
 function scoutLimit(){ return Number(scoutSel.value); }
+// ---------- Temporary test: NOAA ENC harbor depth contours near each site ----------
+const CT_URL='https://encdirect.noaa.gov/arcgis/rest/services/encdirect/enc_harbour/MapServer/104/query';
+async function ctSite(s){
+  const q=new URLSearchParams({where:'1=1',geometry:s[3]+','+s[2],geometryType:'esriGeometryPoint',inSR:'4326',spatialRel:'esriSpatialRelIntersects',distance:'1000',units:'esriSRUnit_Meter',outFields:'VALDCO',returnGeometry:'false',f:'json'});
+  const c=new AbortController(), t=setTimeout(()=>c.abort(),15000);
+  try{
+    const r=await fetch(CT_URL+'?'+q,{signal:c.signal});
+    const j=await r.json();
+    if(j.error||!j.features) return 'CHECK FAILED ('+((j.error&&j.error.message)||'no data')+')';
+    if(!j.features.length) return 'none found';
+    const ft=[...new Set(j.features.map(f=>f.attributes.VALDCO).filter(v=>v!=null).map(v=>Math.round(v*3.28084)))].sort((a,b)=>a-b);
+    return j.features.length+' lines, depths (ft): '+(ft.join(', ')||'not listed');
+  }catch(e){ return 'CHECK FAILED ('+e.name+')'; }
+  finally{ clearTimeout(t); }
+}
+document.getElementById('ctBtn').onclick=async function(){
+  const out=document.getElementById('ctOut'); this.disabled=true; out.textContent='Within 1 km of each site:';
+  for(const s of SITES) out.textContent+='\n'+s[0]+': '+await ctSite(s);
+  out.textContent+='\nDone.'; this.disabled=false;
+};
+document.getElementById('ctCopy').onclick=()=>{
+  const text=document.getElementById('ctOut').textContent;
+  (navigator.clipboard?navigator.clipboard.writeText(text):Promise.reject()).then(()=>alert('Copied.'),()=>alert('Could not copy. Take a screenshot instead.'));
+};
 function scouting(){
   const pts=[entry,dest].filter(Boolean);
   return !!(scoutOn && here && pts.length && pts.every(p=>distance(here,p)>scoutLimit()));
@@ -337,8 +363,7 @@ const NoaaChart = L.GridLayer.extend({
     tile.onload=()=>done(null,tile);
     tile.onerror=()=>done(null,tile);
     tile.src='https://gis.charttools.noaa.gov/arcgis/rest/services/MCS/NOAAChartDisplay/MapServer/exts/MaritimeChartService/MapServer/export'
-      +'?bbox='+[a.x,b.y,b.x,a.y].join(',')+'&bboxSR=3857&imageSR=3857&size=256,256&format=png&f=image'
-      +'&display_params='+encodeURIComponent(JSON.stringify({ECDISParameters:{version:'10.9.1',DynamicParameters:{Parameter:[{name:'DisplayDepthUnits',value:2}]}}})); // 2 = feet
+      +'?bbox='+[a.x,b.y,b.x,a.y].join(',')+'&bboxSR=3857&imageSR=3857&size=256,256&format=png&f=image';
     return tile;
   }
 });
@@ -346,7 +371,6 @@ const chart = new NoaaChart({attribution:'Chart: NOAA', maxNativeZoom:16, maxZoo
 const street = L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {attribution:'© OpenStreetMap contributors', maxZoom:19});
 L.control.layers({'Relief':relief,'Depth chart':chart,'Street map':street}, null, {collapsed:false}).addTo(map);
 
-map.on('baselayerchange', e=>{ document.getElementById('feetMain').style.display=e.name==='Depth chart'?'block':'none'; });
 
 // Small map on the Dive page
 const mini = L.map('miniMap',{zoomControl:false,dragging:false,touchZoom:false,doubleClickZoom:false,scrollWheelZoom:false,boxZoom:false,keyboard:false}).setView([47.68,-122.22],11);
@@ -360,7 +384,6 @@ let miniKind=localStorage.getItem('miniKind');
 if(!miniLayers[miniKind]) miniKind='chart';
 miniLayers[miniKind].addTo(mini);
 function drawChoices(){
-  document.getElementById('feetMini').style.display=miniKind==='chart'?'block':'none';
   document.querySelectorAll('#scoutChoices button').forEach(b=>b.classList.toggle('sel',(b.dataset.v==='on')===scoutOn));
   document.querySelectorAll('#miniChoices button').forEach(b=>b.classList.toggle('sel',b.dataset.v===miniKind));
 }
